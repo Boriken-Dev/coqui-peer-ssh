@@ -321,3 +321,92 @@ fn a_compressed_ecdsa_point_is_refused() {
         Err(Error::Key)
     ));
 }
+
+#[test]
+fn a_message_over_the_limit_or_declaring_an_impossible_field_is_refused() {
+    use coqui_peer_ssh::MAX_HANDSHAKE_MESSAGE;
+
+    let listening = Ssh::builder(identity(Kind::Ed25519))
+        .initiators(Trust::asked(|_, _, _| true))
+        .build();
+    let honest = offer(&[7; 32], identity(Kind::Ed25519).wire_key());
+    // One byte over the limit, whatever it holds.
+    let mut huge = honest.clone();
+    huge.resize(MAX_HANDSHAKE_MESSAGE + 1, 0);
+    // A string that declares 4 GiB but holds nothing.
+    let mut declared = vec![1, 1];
+    declared.extend_from_slice(&[7; 32]);
+    declared.extend_from_slice(&u32::MAX.to_be_bytes());
+    for bad in [huge, declared] {
+        let mut handshake = listening.respond(None).unwrap();
+        assert!(matches!(handshake.receive(&bad), Err(Error::Malformed)));
+    }
+    let mut handshake = listening.respond(None).unwrap();
+    handshake.receive(&honest).unwrap();
+}
+
+/// A signature in the SHA-1 form, `ssh-rsa`, never verifies here: it is not an algorithm of this
+/// crate, so the answer is refused as one it cannot check.
+#[test]
+fn an_ssh_rsa_sha1_signature_is_refused() {
+    let (client, server) = (identity(Kind::Ed25519), identity(Kind::Rsa2048));
+    let dialing = Ssh::builder(client)
+        .responders(Trust::asked(|_, _, _| true))
+        .build();
+    let mut handshake = dialing.initiate().unwrap();
+    let _ = handshake.transmit().unwrap();
+    let mut signature = Vec::new();
+    string(&mut signature, b"ssh-rsa");
+    string(&mut signature, &[0x55; 256]);
+    let result = handshake.receive(&answer(&[5; 32], server.wire_key(), &signature));
+    assert!(matches!(result, Err(Error::UnknownAlgorithm)), "{result:?}");
+}
+
+/// `rsa-sha2-512` is not in the default profile, and a profile that names it accepts it.
+#[test]
+fn a_profile_that_lists_rsa_sha2_512_accepts_it() {
+    use coqui_peer_ssh::ssh_key::HashAlg;
+    use coqui_peer_ssh::ssh_key::private::KeypairData;
+    use coqui_peer_ssh::{Algorithm, Profile};
+    use signature::Signer as _;
+
+    let (client, key) = (identity(Kind::Ed25519), common::private_key(Kind::Rsa2048));
+    let server = Identity::from_private_key(key.clone()).unwrap();
+    let KeypairData::Rsa(pair) = key.key_data() else {
+        panic!("an RSA key");
+    };
+    let sign = |message: &[u8]| {
+        let signature = (pair, Some(HashAlg::Sha512)).try_sign(message).unwrap();
+        Vec::<u8>::try_from(signature).unwrap()
+    };
+    let with_profile = |profile: Profile| {
+        let dialing = Ssh::builder(client.clone())
+            .responders(Trust::pinned([server.peer_id()]))
+            .profile(profile)
+            .build();
+        let mut handshake = dialing.initiate().unwrap();
+        let first = handshake.transmit().unwrap().unwrap();
+        let nonce_initiator: [u8; 32] = first[2..34].try_into().unwrap();
+        let signed = responder_transcript(
+            &nonce_initiator,
+            &[6; 32],
+            client.wire_key(),
+            server.wire_key(),
+        );
+        let received = handshake.receive(&answer(&[6; 32], server.wire_key(), &sign(&signed)));
+        (received, handshake)
+    };
+
+    let (default, _) = with_profile(Profile::default());
+    let Err(Error::OutsideProfile(outside)) = default else {
+        panic!("the default profile took rsa-sha2-512");
+    };
+    assert_eq!(outside.value, "rsa-sha2-512");
+
+    let mut profile = Profile::named("with-sha512");
+    profile.algorithms = vec![Algorithm::Ed25519, Algorithm::RsaSha512];
+    let (accepted, mut handshake) = with_profile(profile);
+    accepted.unwrap();
+    assert!(handshake.transmit().unwrap().is_some());
+    assert!(handshake.is_complete());
+}

@@ -146,3 +146,69 @@ fn the_host_decides_with_the_proven_key_and_the_source() {
         [(client.peer_id(), true, Some(source))]
     );
 }
+
+#[test]
+fn a_proven_successor_of_an_accepted_key_is_promoted() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = TrustStore::open(dir.path()).unwrap();
+    let (old, new, server) = (
+        identity(Kind::Ed25519),
+        identity(Kind::EcdsaNistP256),
+        identity(Kind::Ed25519),
+    );
+    store.accept_key(&old.key_material()).unwrap();
+    store
+        .announce_successor(&old.peer_id(), &new.key_material())
+        .unwrap();
+    let listening = Ssh::builder(server.clone())
+        .initiators(Trust::Store(store.clone()))
+        .build();
+    // The new key proves itself in a handshake, and the store promotes it.
+    let outcome = run(&dialing(&new, &server), &listening);
+    assert_eq!(outcome.listener.unwrap().peer, new.peer_id());
+    assert!(store.is_accepted(&new.peer_id()));
+    assert!(
+        store
+            .retiring()
+            .unwrap()
+            .iter()
+            .any(|retiring| retiring.id == old.peer_id())
+    );
+}
+
+#[test]
+fn a_successor_that_needs_approval_is_proven_and_not_promoted() {
+    use coqui_peer::RotationOptions;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut rotation = RotationOptions::default();
+    rotation.require_approval = true;
+    let store = TrustStore::builder()
+        .state_dir(dir.path())
+        .rotation(rotation)
+        .build()
+        .unwrap();
+    let (old, new, server) = (
+        identity(Kind::Ed25519),
+        identity(Kind::Ed25519),
+        identity(Kind::Ed25519),
+    );
+    store.accept_key(&old.key_material()).unwrap();
+    store
+        .announce_successor(&old.peer_id(), &new.key_material())
+        .unwrap();
+    let listening = Ssh::builder(server.clone())
+        .initiators(Trust::Store(store.clone()))
+        .build();
+    let outcome = run(&dialing(&new, &server), &listening);
+    assert!(
+        matches!(outcome.listener, Err(Error::Untrusted)),
+        "{outcome:?}"
+    );
+    assert!(!store.is_accepted(&new.peer_id()));
+    let successors = store.successors().unwrap();
+    assert!(successors[0].proven.is_some(), "the proof is recorded");
+    // The operator approves.
+    store.promote_successor(&new.peer_id()).unwrap();
+    assert!(store.is_accepted(&new.peer_id()));
+}
