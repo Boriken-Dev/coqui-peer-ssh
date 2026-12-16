@@ -12,13 +12,23 @@ use signature::Signer as _;
 
 use common::{KINDS, Kind, identity, pinned_pair, private_key, run};
 
+/// Writes a key file the way `ssh-keygen` does: for its owner alone.
+fn write_private(path: &std::path::Path, contents: &[u8]) {
+    std::fs::write(path, contents).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+}
+
 #[test]
 fn an_openssh_key_file_is_read_back_as_the_same_identity() {
     let dir = tempfile::tempdir().unwrap();
     for kind in KINDS {
         let key = private_key(kind);
         let path = dir.path().join(format!("{kind:?}"));
-        std::fs::write(&path, &*key.to_openssh(LineEnding::LF).unwrap()).unwrap();
+        write_private(&path, key.to_openssh(LineEnding::LF).unwrap().as_bytes());
         let read = Identity::read(&path).unwrap().expect("the file exists");
         assert_eq!(
             read.peer_id(),
@@ -34,7 +44,7 @@ fn a_missing_file_is_none_and_not_a_key_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     assert!(Identity::read(&dir.path().join("none")).unwrap().is_none());
     let garbage = dir.path().join("garbage");
-    std::fs::write(&garbage, b"not a key").unwrap();
+    write_private(&garbage, b"not a key");
     assert!(matches!(Identity::read(&garbage), Err(Error::Key)));
     assert!(matches!(Identity::from_openssh(""), Err(Error::Key)));
     // A public key line is not a private key.
@@ -188,4 +198,46 @@ fn identity_debug_shows_the_id_and_no_key() {
     let shown = format!("{identity:?}");
     assert!(shown.contains(&identity.peer_id().to_string()));
     assert!(!shown.to_lowercase().contains("private"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_key_file_others_can_read_is_refused() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let key = private_key(Kind::Ed25519);
+    let path = dir.path().join("id");
+    std::fs::write(&path, &*key.to_openssh(LineEnding::LF).unwrap()).unwrap();
+    for (mode, readable) in [
+        (0o600, true),
+        (0o400, true),
+        (0o640, false),
+        (0o604, false),
+        (0o644, false),
+    ] {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        let result = Identity::read(&path);
+        if readable {
+            assert!(result.unwrap().is_some(), "{mode:o}");
+        } else {
+            assert!(
+                matches!(&result, Err(Error::Io(io)) if io.kind() == std::io::ErrorKind::PermissionDenied),
+                "{mode:o}: {result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_key_file_larger_than_any_key_is_refused_unread() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big");
+    std::fs::write(&path, vec![b'a'; 1 << 20]).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    assert!(matches!(Identity::read(&path), Err(Error::TooLong)));
 }

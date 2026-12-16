@@ -18,6 +18,9 @@ use crate::handshake::METHOD;
 /// The label a [`KeyMaterial`] of this method carries: the key as OpenSSH's wire format holds it.
 const KEY_LABEL: &str = "SSH PUBLIC KEY";
 
+/// The most bytes [`Identity::read`] reads from a key file: a 16 KiB RSA key is under 14 KiB.
+pub const MAX_KEY_FILE: usize = 64 * 1024;
+
 type Callback = dyn Fn(&[u8], Algorithm) -> Result<Signature, Error> + Send + Sync;
 
 enum Signing {
@@ -138,15 +141,41 @@ impl Identity {
     ///
     /// # Errors
     ///
-    /// [`Error::Io`] when it cannot be read, [`Error::Key`] when it is not such a key.
+    /// [`Error::Io`] when it cannot be read, and of kind `PermissionDenied` on Unix when group or others can
+    /// read the file, as OpenSSH refuses such a key; [`Error::TooLong`] over [`MAX_KEY_FILE`] bytes;
+    /// [`Error::Key`] when it is not such a key. (To read a key from somewhere else, give its text to
+    /// [`from_openssh`](Identity::from_openssh).) A key of fewer than 2048 bits is outside the default
+    /// [`Profile`](crate::Profile) a peer holds, and is refused there.
     pub fn read(path: &Path) -> Result<Option<Self>, Error> {
         let mut file = match std::fs::File::open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let mut bytes = Zeroizing::new(Vec::new());
-        file.read_to_end(&mut bytes)?;
+        let metadata = file.metadata()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            if metadata.permissions().mode() & 0o077 != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "the key file is readable by others",
+                )
+                .into());
+            }
+        }
+        if metadata.len() > MAX_KEY_FILE as u64 {
+            return Err(Error::TooLong);
+        }
+        let mut bytes = Zeroizing::new(Vec::with_capacity(
+            MAX_KEY_FILE.min(metadata.len() as usize),
+        ));
+        (&mut file)
+            .take(MAX_KEY_FILE as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > MAX_KEY_FILE {
+            return Err(Error::TooLong);
+        }
         let text = core::str::from_utf8(&bytes).map_err(|_| Error::Key)?;
         Self::from_openssh(text).map(Some)
     }

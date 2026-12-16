@@ -24,7 +24,7 @@ pub use coqui_peer::{
 };
 pub use error::Error;
 pub use handshake::{METHOD, Plaintext, Ssh, SshBuilder, SshHandshake, random};
-pub use identity::Identity;
+pub use identity::{Identity, MAX_KEY_FILE};
 pub use ssh_key;
 pub use trust::{Admit, Trust};
 pub use wire::{MAX_HANDSHAKE_MESSAGE, NONCE_LEN, TRANSCRIPT_LABEL};
