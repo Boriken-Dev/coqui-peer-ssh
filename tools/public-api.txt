@@ -1,0 +1,129 @@
+pub mod coqui_peer_ssh
+pub use coqui_peer_ssh::Established
+pub use coqui_peer_ssh::KeyMaterial
+pub use coqui_peer_ssh::MessageTransport
+pub use coqui_peer_ssh::Method
+pub use coqui_peer_ssh::PeerId
+pub use coqui_peer_ssh::Random
+pub use coqui_peer_ssh::TrustStore
+pub use coqui_peer_ssh::pair
+pub use coqui_peer_ssh::ssh_key
+#[non_exhaustive] pub enum coqui_peer_ssh::Algorithm
+pub coqui_peer_ssh::Algorithm::EcdsaNistP256
+pub coqui_peer_ssh::Algorithm::Ed25519
+pub coqui_peer_ssh::Algorithm::RsaSha256
+pub coqui_peer_ssh::Algorithm::RsaSha512
+impl coqui_peer_ssh::Algorithm
+pub const fn coqui_peer_ssh::Algorithm::name(self) -> &'static str
+impl core::fmt::Display for coqui_peer_ssh::Algorithm
+pub fn coqui_peer_ssh::Algorithm::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::str::traits::FromStr for coqui_peer_ssh::Algorithm
+pub type coqui_peer_ssh::Algorithm::Err = coqui_peer_ssh::Error
+pub fn coqui_peer_ssh::Algorithm::from_str(&str) -> core::result::Result<Self, coqui_peer_ssh::Error>
+#[non_exhaustive] pub enum coqui_peer_ssh::Error
+pub coqui_peer_ssh::Error::BadProof
+pub coqui_peer_ssh::Error::Io(core::io::error::Error)
+pub coqui_peer_ssh::Error::Key
+pub coqui_peer_ssh::Error::Malformed
+pub coqui_peer_ssh::Error::OutsideProfile(coqui_peer_ssh::Outside)
+pub coqui_peer_ssh::Error::Random
+pub coqui_peer_ssh::Error::Signer
+pub coqui_peer_ssh::Error::State
+pub coqui_peer_ssh::Error::UnknownAlgorithm
+pub coqui_peer_ssh::Error::Unsupported
+pub coqui_peer_ssh::Error::Untrusted
+impl core::convert::From<core::io::error::Error> for coqui_peer_ssh::Error
+pub fn coqui_peer_ssh::Error::from(core::io::error::Error) -> Self
+impl core::error::Error for coqui_peer_ssh::Error
+pub fn coqui_peer_ssh::Error::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Display for coqui_peer_ssh::Error
+pub fn coqui_peer_ssh::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum coqui_peer_ssh::OnOutside
+pub coqui_peer_ssh::OnOutside::Refuse
+pub coqui_peer_ssh::OnOutside::Report
+#[non_exhaustive] pub enum coqui_peer_ssh::Trust
+pub coqui_peer_ssh::Trust::Asked(alloc::sync::Arc<dyn coqui_peer_ssh::Admit>)
+pub coqui_peer_ssh::Trust::Pinned(alloc::collections::btree::set::BTreeSet<coqui_peer::id::PeerId>)
+pub coqui_peer_ssh::Trust::Store(coqui_peer::store::TrustStore)
+impl coqui_peer_ssh::Trust
+pub fn coqui_peer_ssh::Trust::asked(impl core::ops::function::Fn(&coqui_peer::key::KeyMaterial, bool, core::option::Option<core::net::socket_addr::SocketAddr>) -> bool + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn coqui_peer_ssh::Trust::pinned(impl core::iter::traits::collect::IntoIterator<Item = coqui_peer::id::PeerId>) -> Self
+impl core::fmt::Debug for coqui_peer_ssh::Trust
+pub fn coqui_peer_ssh::Trust::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct coqui_peer_ssh::Identity(_)
+impl coqui_peer_ssh::Identity
+pub fn coqui_peer_ssh::Identity::algorithm(&self) -> coqui_peer_ssh::Algorithm
+pub fn coqui_peer_ssh::Identity::from_openssh(&str) -> core::result::Result<Self, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::from_private_key(ssh_key::private::PrivateKey) -> core::result::Result<Self, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::generate() -> core::result::Result<Self, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::generate_with(&coqui_peer::random::Random) -> core::result::Result<Self, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::holds_private_key(&self) -> bool
+pub fn coqui_peer_ssh::Identity::key_material(&self) -> coqui_peer::key::KeyMaterial
+pub fn coqui_peer_ssh::Identity::open_or_create(&std::path::Path) -> core::result::Result<Self, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::peer_id(&self) -> coqui_peer::id::PeerId
+pub fn coqui_peer_ssh::Identity::public_key(&self) -> &ssh_key::public::PublicKey
+pub fn coqui_peer_ssh::Identity::read(&std::path::Path) -> core::result::Result<core::option::Option<Self>, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::to_openssh(&self) -> core::result::Result<zeroize::Zeroizing<alloc::string::String>, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::wire_key(&self) -> &[u8]
+pub fn coqui_peer_ssh::Identity::with_signer(ssh_key::public::PublicKey, impl core::ops::function::Fn(&[u8], coqui_peer_ssh::Algorithm) -> core::result::Result<ssh_key::signature::Signature, coqui_peer_ssh::Error> + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::write_new(&self, &std::path::Path) -> core::result::Result<(), coqui_peer_ssh::Error>
+impl core::fmt::Debug for coqui_peer_ssh::Identity
+pub fn coqui_peer_ssh::Identity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct coqui_peer_ssh::Outside
+pub coqui_peer_ssh::Outside::accepts: alloc::string::String
+pub coqui_peer_ssh::Outside::profile: alloc::string::String
+pub coqui_peer_ssh::Outside::setting: &'static str
+pub coqui_peer_ssh::Outside::value: alloc::string::String
+impl core::error::Error for coqui_peer_ssh::Outside
+impl core::fmt::Display for coqui_peer_ssh::Outside
+pub fn coqui_peer_ssh::Outside::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub struct coqui_peer_ssh::Plaintext
+pub coqui_peer_ssh::Plaintext::outside: alloc::vec::Vec<coqui_peer_ssh::Outside>
+pub coqui_peer_ssh::Plaintext::peer_key: coqui_peer::key::KeyMaterial
+#[non_exhaustive] pub struct coqui_peer_ssh::Profile
+pub coqui_peer_ssh::Profile::algorithms: alloc::vec::Vec<coqui_peer_ssh::Algorithm>
+pub coqui_peer_ssh::Profile::max_rsa_bits: u32
+pub coqui_peer_ssh::Profile::min_rsa_bits: u32
+pub coqui_peer_ssh::Profile::name: alloc::string::String
+pub coqui_peer_ssh::Profile::on_outside: coqui_peer_ssh::OnOutside
+impl coqui_peer_ssh::Profile
+pub fn coqui_peer_ssh::Profile::named(impl core::convert::Into<alloc::string::String>) -> Self
+impl core::default::Default for coqui_peer_ssh::Profile
+pub fn coqui_peer_ssh::Profile::default() -> Self
+pub struct coqui_peer_ssh::Ssh(_)
+impl coqui_peer_ssh::Ssh
+pub fn coqui_peer_ssh::Ssh::builder(coqui_peer_ssh::Identity) -> coqui_peer_ssh::SshBuilder
+pub fn coqui_peer_ssh::Ssh::identity(&self) -> &coqui_peer_ssh::Identity
+pub fn coqui_peer_ssh::Ssh::profile(&self) -> &coqui_peer_ssh::Profile
+impl coqui_peer::method::Method for coqui_peer_ssh::Ssh
+pub type coqui_peer_ssh::Ssh::Handshake = coqui_peer_ssh::SshHandshake
+pub fn coqui_peer_ssh::Ssh::initiate(&self) -> core::result::Result<coqui_peer_ssh::SshHandshake, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Ssh::name(&self) -> &'static str
+pub fn coqui_peer_ssh::Ssh::respond(&self, core::option::Option<core::net::socket_addr::SocketAddr>) -> core::result::Result<coqui_peer_ssh::SshHandshake, coqui_peer_ssh::Error>
+impl core::fmt::Debug for coqui_peer_ssh::Ssh
+pub fn coqui_peer_ssh::Ssh::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct coqui_peer_ssh::SshBuilder
+impl coqui_peer_ssh::SshBuilder
+pub fn coqui_peer_ssh::SshBuilder::build(self) -> coqui_peer_ssh::Ssh
+pub fn coqui_peer_ssh::SshBuilder::initiators(self, coqui_peer_ssh::Trust) -> Self
+pub fn coqui_peer_ssh::SshBuilder::profile(self, coqui_peer_ssh::Profile) -> Self
+pub fn coqui_peer_ssh::SshBuilder::random(self, coqui_peer::random::Random) -> Self
+pub fn coqui_peer_ssh::SshBuilder::responders(self, coqui_peer_ssh::Trust) -> Self
+pub struct coqui_peer_ssh::SshHandshake
+impl coqui_peer::method::Handshake for coqui_peer_ssh::SshHandshake
+pub type coqui_peer_ssh::SshHandshake::Error = coqui_peer_ssh::Error
+pub type coqui_peer_ssh::SshHandshake::Output = coqui_peer_ssh::Plaintext
+pub fn coqui_peer_ssh::SshHandshake::finish(self) -> core::result::Result<coqui_peer::method::Established<coqui_peer_ssh::Plaintext>, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::SshHandshake::framing(&self) -> coqui_peer::method::Framing
+pub fn coqui_peer_ssh::SshHandshake::is_complete(&self) -> bool
+pub fn coqui_peer_ssh::SshHandshake::receive(&mut self, &[u8]) -> core::result::Result<(), coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::SshHandshake::transmit(&mut self) -> core::result::Result<core::option::Option<alloc::vec::Vec<u8>>, coqui_peer_ssh::Error>
+impl core::fmt::Debug for coqui_peer_ssh::SshHandshake
+pub fn coqui_peer_ssh::SshHandshake::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub const coqui_peer_ssh::MAX_HANDSHAKE_MESSAGE: usize
+pub const coqui_peer_ssh::METHOD: &str
+pub const coqui_peer_ssh::NONCE_LEN: usize
+pub const coqui_peer_ssh::TRANSCRIPT_LABEL: &[u8]
+pub trait coqui_peer_ssh::Admit: core::marker::Send + core::marker::Sync
+pub fn coqui_peer_ssh::Admit::admit(&self, &coqui_peer::key::KeyMaterial, bool, core::option::Option<core::net::socket_addr::SocketAddr>) -> bool
+pub fn coqui_peer_ssh::random() -> coqui_peer::random::Random
