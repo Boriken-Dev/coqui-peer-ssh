@@ -29,7 +29,12 @@ pub const TRANSCRIPT_LABEL: &[u8] = b"coqui-peer-ssh v1";
 /// nothing a profile accepts, and a stranger's declared field lengths cost nothing before it.
 pub const MAX_HANDSHAKE_MESSAGE: usize = 16 * 1024;
 
-/// A four-byte big-endian length, then the bytes.
+/// A length that fits the four bytes a `string` has for it.
+pub(crate) fn checked_len(length: usize) -> Result<u32, Error> {
+    u32::try_from(length).map_err(|_| Error::TooLong)
+}
+
+/// A four-byte big-endian length, then the bytes. The caller has checked the length.
 pub(crate) fn field(out: &mut Vec<u8>, bytes: &[u8]) {
     let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
     out.extend_from_slice(&length.to_be_bytes());
@@ -44,7 +49,8 @@ pub(crate) fn transcript(
     key_initiator: &[u8],
     key_responder: &[u8],
     binding: &[u8],
-) -> Vec<u8> {
+) -> Result<Vec<u8>, Error> {
+    checked_len(binding.len())?;
     let mut out = Vec::with_capacity(
         TRANSCRIPT_LABEL.len()
             + 1
@@ -61,7 +67,7 @@ pub(crate) fn transcript(
     field(&mut out, key_initiator);
     field(&mut out, key_responder);
     field(&mut out, binding);
-    out
+    Ok(out)
 }
 
 /// A message read front to back; every read is bounded by what is left.
@@ -102,6 +108,21 @@ impl<'a> Reader<'a> {
             Ok(())
         } else {
             Err(Error::Malformed)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked_len;
+    use crate::error::Error;
+
+    #[test]
+    fn a_length_over_four_gibibytes_is_refused() {
+        assert_eq!(checked_len(0).unwrap(), 0);
+        assert_eq!(checked_len(u32::MAX as usize).unwrap(), u32::MAX);
+        if let Some(over) = (u32::MAX as usize).checked_add(1) {
+            assert!(matches!(checked_len(over), Err(Error::TooLong)));
         }
     }
 }

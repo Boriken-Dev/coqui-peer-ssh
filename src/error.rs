@@ -24,6 +24,8 @@ pub enum Error {
     State,
     /// The random source failed.
     Random,
+    /// A value is 4 GiB or longer, more than a `string` of the wire holds.
+    TooLong,
     /// The text or bytes are not an unencrypted OpenSSH private key of a type this crate signs
     /// with, or the key cannot be written.
     Key,
@@ -47,6 +49,7 @@ impl fmt::Display for Error {
             Self::Unsupported => "this method is not configured for that role",
             Self::State => "this step is out of its place in the handshake",
             Self::Random => "the random source failed",
+            Self::TooLong => "a value is too long for the wire",
             Self::Key => "not an unencrypted OpenSSH private key of a supported type",
             Self::Signer => "the signer did not give a valid signature",
             Self::UnknownAlgorithm => "the key or signature algorithm cannot be verified",

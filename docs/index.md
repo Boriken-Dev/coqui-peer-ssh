@@ -19,7 +19,7 @@ private key. A signature made for one run verifies in no other, and a key that d
 
 The method authenticates keys and does not protect the channel. It adds no encryption and no session key. Without a
 channel binding, anything carrying the connection can forward the three messages between two honest peers and then own
-it. Give both ends a binding from their transport (`SshBuilder::channel_binding`, such as a TLS exporter value) and a
+it. Give both ends a binding from their transport (`SshHandshake::bind`, such as a TLS exporter value) and a
 relay between two channels fails the proof, but nothing after the handshake is protected either way: use the method under an
 encrypted transport, bound to it. The output type, `Plaintext`, says so.
 

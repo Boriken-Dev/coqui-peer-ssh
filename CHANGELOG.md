@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `Plaintext`, which says that the method encrypts nothing, and `Established::key` is the peer's public key.
 - **`Identity`** reads an unencrypted OpenSSH private key file (`read`, `from_openssh`), generates and writes an
   `ssh-ed25519` key (`generate`, `open_or_create`, `write_new`), or signs through a callback (`with_signer`), for an SSH agent.
-- **Channel binding.** `SshBuilder::channel_binding(bytes)` signs a value of the caller's transport (a TLS exporter value, Noise's handshake hash) into the transcript as a last length-prefixed `string`, empty for none. Two ends with different values, such as a relay between two channels, fail with `Error::BadProof`. The transcript always ends in that `string`, so the wire differs from a transcript without it.
+- **Channel binding.** `SshHandshake::bind(bytes)` signs a value of the caller's transport (a TLS exporter value, Noise's handshake hash) into the transcript as a last length-prefixed `string`, empty for none. The binding belongs to one handshake and `Plaintext::bound` reports it. Two ends with different values, such as a relay between two channels, fail with `Error::BadProof`. The transcript always ends in that `string`, so the wire differs from a transcript without it.
 - **`Trust`** admits a proven peer by pinned ids, by a `TrustStore` read at each handshake, or by the host's own decision.
 - **`Profile`** names the signature algorithms and RSA key sizes a side accepts; `OnOutside` says whether a value outside it is
   refused (`Error::OutsideProfile`) or reported in `Plaintext::outside`.

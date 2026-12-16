@@ -31,7 +31,6 @@ impl SshBuilder {
     pub fn initiators(self, Trust) -> Self;      // whom respond() admits as the initiator
     pub fn profile(self, Profile) -> Self;       // default: Profile::default()
     pub fn random(self, Random) -> Self;         // default: random(), the operating system's
-    pub fn channel_binding(self, impl Into<Vec<u8>>) -> Self;   // default: none (empty)
     pub fn build(self) -> Ssh;
 }
 impl Method for Ssh {                            // name() == "ssh"
@@ -39,6 +38,7 @@ impl Method for Ssh {                            // name() == "ssh"
     fn initiate(&self) -> Result<SshHandshake, Error>;                 // Unsupported without responders; Random
     fn respond(&self, source: Option<SocketAddr>) -> Result<SshHandshake, Error>;   // Unsupported without initiators
 }
+impl SshHandshake { pub fn bind(self, binding: &[u8]) -> Result<SshHandshake, Error>; }
 impl Handshake for SshHandshake {                // Framing::Message; Output = Plaintext; Error = Error
     // transmit gives messages 1 (initiator, ready at once), 2, 3; receive takes exactly one message.
 }
@@ -52,7 +52,7 @@ pub const TRANSCRIPT_LABEL: &[u8] = b"coqui-peer-ssh v1";
 is its material for a `TrustStore`, as in the other methods; the method has no session key, and `Plaintext` is what says so.
 
 ```rust
-#[non_exhaustive] pub struct Plaintext { pub outside: Vec<Outside> }   // Debug, Clone, Eq
+#[non_exhaustive] pub struct Plaintext { pub outside: Vec<Outside>, pub bound: bool }   // Debug, Clone, Eq
 ```
 
 `Plaintext` is the output type and says that nothing here is encrypted or bound to the connection: what follows the
@@ -88,11 +88,12 @@ with the wrong key never sends anything. A private key is never read from the en
 
 ## Channel binding
 
-`SshBuilder::channel_binding(bytes)` takes a value both ends read from the transport they run on (a TLS exporter value,
+`SshHandshake::bind(self, &[u8]) -> Result<SshHandshake, Error>` takes a value both ends read from the transport they run on (a TLS exporter value,
 Noise's handshake hash). It is signed in the transcript, as a last length-prefixed `string`, and never sent: both ends
 must give the same bytes, and two ends on different channels (a relay between them) fail with `Error::BadProof`. An empty
-value is the same as none, and a present value is never confused with none. A method is built for one channel; build another
-for the next connection. **Without a binding the method authenticates keys and does not protect the channel**: a relay
+value is the same as none, and a present value is never confused with none. The binding belongs to one handshake, so one `Ssh` serves many channels;
+`bind` is refused (`Error::State`) once this side has received its first message (the answer, for an initiator), and a value of
+4 GiB or more is `Error::TooLong`. `Plaintext::bound` says whether a run was bound, for a caller that requires it. **Without a binding the method authenticates keys and does not protect the channel**: a relay
 can pass the three messages between two honest peers and then own the connection. With one, the relay is refused, but
 nothing after the handshake is encrypted or authenticated, so use the method under an encrypted transport and bound to it.
 
@@ -135,7 +136,7 @@ not limit what this side's own key signs with.
 `Error` (non-exhaustive): `Malformed` (length, version, tag, a key not in its canonical encoding, the peer presenting this
 side's own key, or place in the exchange), `BadProof` (the peer's signature does not verify), `Untrusted` (proved, and
 `Trust` does not admit it), `Unsupported` (no trust for that role), `State` (the handshake is over, or `finish` too
-early), `Random`, `Key`, `Signer`, `UnknownAlgorithm` (a key or signature this crate cannot verify), `OutsideProfile(Outside)`,
+early), `Random`, `TooLong` (a binding of 4 GiB or more), `Key`, `Signer`, `UnknownAlgorithm` (a key or signature this crate cannot verify), `OutsideProfile(Outside)`,
 `Io(io::Error)`. `Display` is one lowercase clause and never quotes a key, a signature or a path. A handshake is over
 after an error: nothing queued leaves, and `transmit` is `State`.
 

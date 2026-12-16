@@ -1,40 +1,43 @@
-//! A channel binding ties a run to the channel it ran on.
+//! A channel binding ties a run to the channel it ran on, one handshake at a time.
 
 mod common;
 
 use coqui_peer::{Handshake, Method};
-use coqui_peer_ssh::{Error, Identity, Ssh, Trust};
+use coqui_peer_ssh::{Error, Ssh, SshHandshake, Trust};
 
-use common::{Kind, identity, run};
+use common::{Kind, identity, run_handshakes};
 
-fn method(own: &Identity, peer: &Identity, binding: Option<&[u8]>, dialing: bool) -> Ssh {
-    let builder = Ssh::builder(own.clone());
-    let builder = if dialing {
-        builder.responders(Trust::pinned([peer.peer_id()]))
-    } else {
-        builder.initiators(Trust::pinned([peer.peer_id()]))
-    };
-    match binding {
-        Some(binding) => builder.channel_binding(binding).build(),
-        None => builder.build(),
+fn bound(mut handshake: SshHandshake, binding: Option<&[u8]>) -> SshHandshake {
+    if let Some(binding) = binding {
+        handshake = handshake.bind(binding).unwrap();
     }
+    handshake
 }
 
 fn pair(client_binding: Option<&[u8]>, server_binding: Option<&[u8]>) -> common::Run {
     let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
-    run(
-        &method(&client, &server, client_binding, true),
-        &method(&server, &client, server_binding, false),
+    let dialing = Ssh::builder(client.clone())
+        .responders(Trust::pinned([server.peer_id()]))
+        .build();
+    let listening = Ssh::builder(server)
+        .initiators(Trust::pinned([client.peer_id()]))
+        .build();
+    run_handshakes(
+        bound(dialing.initiate().unwrap(), client_binding),
+        bound(listening.respond(None).unwrap(), server_binding),
+        |_, message| message,
     )
 }
 
 #[test]
-fn matching_bindings_authenticate() {
+fn matching_bindings_authenticate_and_the_output_says_so() {
     let outcome = pair(Some(b"exporter value"), Some(b"exporter value"));
-    assert!(
-        outcome.dialer.is_ok() && outcome.listener.is_ok(),
-        "{outcome:?}"
-    );
+    let (near, far) = (outcome.dialer.unwrap(), outcome.listener.unwrap());
+    assert!(near.session.bound && far.session.bound);
+    let unbound = pair(None, None);
+    assert!(!unbound.dialer.unwrap().session.bound);
+    // An empty binding is none.
+    assert!(!pair(Some(b""), Some(b"")).dialer.unwrap().session.bound);
 }
 
 #[test]
@@ -75,17 +78,76 @@ fn an_empty_binding_is_none_and_never_a_present_one() {
 #[test]
 fn a_relay_between_two_channels_is_refused() {
     let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
-    let dialing = method(&client, &server, Some(b"channel client-relay"), true);
-    let listening = method(&server, &client, Some(b"channel relay-server"), false);
-    let (mut client_side, mut server_side) = (
-        dialing.initiate().unwrap(),
-        listening.respond(None).unwrap(),
-    );
+    let dialing = Ssh::builder(client.clone())
+        .responders(Trust::pinned([server.peer_id()]))
+        .build();
+    let listening = Ssh::builder(server)
+        .initiators(Trust::pinned([client.peer_id()]))
+        .build();
+    let mut client_side = dialing
+        .initiate()
+        .unwrap()
+        .bind(b"channel client-relay")
+        .unwrap();
+    let mut server_side = listening
+        .respond(None)
+        .unwrap()
+        .bind(b"channel relay-server")
+        .unwrap();
     let offer = client_side.transmit().unwrap().unwrap();
     server_side.receive(&offer).unwrap();
     let answer = server_side.transmit().unwrap().unwrap();
     assert!(matches!(client_side.receive(&answer), Err(Error::BadProof)));
-    // Even the confirmation the client never made cannot be supplied by the relay: the server
-    // would also refuse a signature made under the other channel's binding.
     assert!(client_side.transmit().is_err());
+}
+
+/// The binding belongs to the connection, not to the method that both connections share.
+#[test]
+fn one_method_serves_connections_with_their_own_bindings() {
+    let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
+    let dialing = Ssh::builder(client.clone())
+        .responders(Trust::pinned([server.peer_id()]))
+        .build();
+    let listening = Ssh::builder(server)
+        .initiators(Trust::pinned([client.peer_id()]))
+        .build();
+    for binding in [&b"first channel"[..], b"second channel"] {
+        let outcome = run_handshakes(
+            dialing.initiate().unwrap().bind(binding).unwrap(),
+            listening.respond(None).unwrap().bind(binding).unwrap(),
+            |_, message| message,
+        );
+        assert!(
+            outcome.dialer.is_ok() && outcome.listener.is_ok(),
+            "{outcome:?}"
+        );
+    }
+    // A binding from one connection is not left behind for the next.
+    let outcome = run_handshakes(
+        dialing.initiate().unwrap(),
+        listening.respond(None).unwrap(),
+        |_, message| message,
+    );
+    assert!(!outcome.dialer.unwrap().session.bound);
+}
+
+#[test]
+fn a_binding_is_refused_once_a_run_is_under_way() {
+    let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
+    let dialing = Ssh::builder(client.clone())
+        .responders(Trust::pinned([server.peer_id()]))
+        .build();
+    let listening = Ssh::builder(server)
+        .initiators(Trust::pinned([client.peer_id()]))
+        .build();
+    let mut initiator = dialing.initiate().unwrap();
+    let mut responder = listening.respond(None).unwrap();
+    let offer = initiator.transmit().unwrap().unwrap();
+    responder.receive(&offer).unwrap();
+    assert!(matches!(responder.bind(b"late"), Err(Error::State)));
+    let mut responder = listening.respond(None).unwrap();
+    responder.receive(&offer).unwrap();
+    let answer = responder.transmit().unwrap().unwrap();
+    initiator.receive(&answer).unwrap();
+    assert!(matches!(initiator.bind(b"late"), Err(Error::State)));
 }

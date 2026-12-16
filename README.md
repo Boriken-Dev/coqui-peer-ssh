@@ -13,7 +13,7 @@ machine) pairs and is trusted by the id `ssh-keygen -lf` already prints. See the
 > **Status: unreleased.** The wire and the API may change at any commit. **This method authenticates keys and does not
 > protect the channel.** It encrypts nothing: its output is [`Plaintext`], and what follows the handshake travels as the
 > caller sends it. Without a channel binding a relay can pass the three messages between two honest peers and own the
-> connection, so use it under an encrypted transport, bound to it with `SshBuilder::channel_binding`.
+> connection, so use it under an encrypted transport, bound to it with `SshHandshake::bind`.
 
 ## Features
 
