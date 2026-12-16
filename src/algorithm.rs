@@ -316,3 +316,34 @@ pub(crate) fn verify(key: &PublicKey, message: &[u8], signature: &Signature) -> 
     }
     signature::Verifier::verify(key, message, signature).map_err(|_| Error::BadProof)
 }
+
+/// Whether an SSH signature is written the one way it can be: its bytes are the encoding of the
+/// parsed signature, and an ECDSA signature's two integers (RFC 5656) carry no redundant leading
+/// zero byte, which ssh-key keeps as received.
+pub(crate) fn signature_is_canonical(signature: &Signature, received: &[u8]) -> bool {
+    let Ok(encoded) = Vec::<u8>::try_from(signature.clone()) else {
+        return false;
+    };
+    if encoded != received {
+        return false;
+    }
+    if !matches!(signature.algorithm(), ssh_key::Algorithm::Ecdsa { .. }) {
+        return true;
+    }
+    let mut rest = signature.as_bytes();
+    for _ in 0..2 {
+        let Some((length, tail)) = rest.split_first_chunk::<4>() else {
+            return false;
+        };
+        let length = u32::from_be_bytes(*length) as usize;
+        if tail.len() < length || length == 0 {
+            return false;
+        }
+        let (integer, tail) = tail.split_at(length);
+        if integer[0] >= 0x80 || (integer[0] == 0 && (length == 1 || integer[1] < 0x80)) {
+            return false;
+        }
+        rest = tail;
+    }
+    rest.is_empty()
+}

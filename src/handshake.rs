@@ -317,7 +317,13 @@ impl SshHandshake {
         signature: &[u8],
         outside: &mut Vec<Outside>,
     ) -> Result<(), Error> {
+        let received = signature;
         let signature = Signature::try_from(signature).map_err(|_| Error::Malformed)?;
+        // One encoding per signature: a padded integer or bytes after it would be a second spelling
+        // of the same proof.
+        if !crate::algorithm::signature_is_canonical(&signature, received) {
+            return Err(Error::Malformed);
+        }
         let algorithm = Algorithm::of_signature(&signature).ok_or(Error::UnknownAlgorithm)?;
         let profile = &self.config.profile;
         profile.check_algorithm(algorithm, outside)?;

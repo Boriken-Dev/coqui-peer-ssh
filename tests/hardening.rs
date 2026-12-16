@@ -185,3 +185,103 @@ fn an_identity_with_a_small_order_key_is_refused() {
         assert!(matches!(result, Err(Error::Key)), "{key:02x?}");
     }
 }
+
+/// Message `index` of a run with the string that ends it (a signature) given one more byte.
+fn with_trailing_byte(mut message: Vec<u8>) -> Vec<u8> {
+    let tail = message.len() - 4 - 83;
+    assert_eq!(
+        u32::from_be_bytes(message[tail..tail + 4].try_into().unwrap()),
+        83
+    );
+    message[tail..tail + 4].copy_from_slice(&84u32.to_be_bytes());
+    message.push(0);
+    message
+}
+
+#[test]
+fn a_signature_with_bytes_after_it_is_refused() {
+    use common::{pinned_pair, run_handshakes};
+    let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
+    let (dialing, listening) = pinned_pair(&client, &server);
+    for index in [1, 2] {
+        let outcome = run_handshakes(
+            dialing.initiate().unwrap(),
+            listening.respond(None).unwrap(),
+            |at, message| {
+                if at == index {
+                    with_trailing_byte(message)
+                } else {
+                    message
+                }
+            },
+        );
+        let refused = if index == 1 {
+            &outcome.dialer
+        } else {
+            &outcome.listener
+        };
+        assert!(
+            matches!(refused, Err(Error::Malformed)),
+            "message {index}: {outcome:?}"
+        );
+    }
+}
+
+fn read_string(bytes: &[u8]) -> (&[u8], &[u8]) {
+    let length = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+    (&bytes[4..4 + length], &bytes[4 + length..])
+}
+
+/// Message 2 of an ECDSA run with `r` of its signature written with a redundant leading zero.
+fn with_padded_r(message: Vec<u8>) -> Vec<u8> {
+    let (head, rest) = message.split_at(2 + 32);
+    let (key, rest) = read_string(rest);
+    let (signature, end) = read_string(rest);
+    assert!(end.is_empty());
+    let (algorithm, rest) = read_string(signature);
+    let (data, end) = read_string(rest);
+    assert!(end.is_empty());
+    let (r, rest) = read_string(data);
+    let (s, end) = read_string(rest);
+    assert!(end.is_empty());
+    let mut padded_r = vec![0u8];
+    padded_r.extend_from_slice(r);
+    let mut data = Vec::new();
+    string(&mut data, &padded_r);
+    string(&mut data, s);
+    let mut signature = Vec::new();
+    string(&mut signature, algorithm);
+    string(&mut signature, &data);
+    let mut out = head.to_vec();
+    string(&mut out, key);
+    string(&mut out, &signature);
+    out
+}
+
+#[test]
+fn a_signature_written_another_way_is_refused() {
+    use common::{pinned_pair, run_handshakes};
+    let (client, server) = (identity(Kind::Ed25519), identity(Kind::EcdsaNistP256));
+    let (dialing, listening) = pinned_pair(&client, &server);
+    let honest = run_handshakes(
+        dialing.initiate().unwrap(),
+        listening.respond(None).unwrap(),
+        |_, message| message,
+    );
+    assert!(honest.dialer.is_ok());
+    let outcome = run_handshakes(
+        dialing.initiate().unwrap(),
+        listening.respond(None).unwrap(),
+        |at, message| {
+            if at == 1 {
+                with_padded_r(message)
+            } else {
+                message
+            }
+        },
+    );
+    assert!(
+        matches!(outcome.dialer, Err(Error::Malformed)),
+        "{outcome:?}"
+    );
+}
