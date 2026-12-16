@@ -1,0 +1,242 @@
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::fmt;
+use core::str::FromStr;
+
+use ssh_key::public::KeyData;
+use ssh_key::{EcdsaCurve, HashAlg, PublicKey, Signature};
+
+use crate::error::Error;
+
+/// A signature algorithm this crate signs and verifies, by its SSH name.
+///
+/// A key of one type signs with the algorithm of its type: `ssh-ed25519` keys with
+/// [`Ed25519`](Algorithm::Ed25519), `ecdsa-sha2-nistp256` keys with
+/// [`EcdsaNistP256`](Algorithm::EcdsaNistP256), and `ssh-rsa` keys with
+/// [`RsaSha256`](Algorithm::RsaSha256).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum Algorithm {
+    /// `ssh-ed25519`.
+    Ed25519,
+    /// `ecdsa-sha2-nistp256`.
+    EcdsaNistP256,
+    /// `rsa-sha2-256`: RSASSA-PKCS1-v1_5 with SHA-256, as RFC 8332 names it.
+    RsaSha256,
+    /// `rsa-sha2-512`: the same with SHA-512.
+    RsaSha512,
+}
+
+impl Algorithm {
+    /// The name a signature of this algorithm carries on the wire.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Ed25519 => "ssh-ed25519",
+            Self::EcdsaNistP256 => "ecdsa-sha2-nistp256",
+            Self::RsaSha256 => "rsa-sha2-256",
+            Self::RsaSha512 => "rsa-sha2-512",
+        }
+    }
+
+    /// The algorithm of a signature, or `None` for one this crate does not verify.
+    pub(crate) fn of_signature(signature: &Signature) -> Option<Self> {
+        match signature.algorithm() {
+            ssh_key::Algorithm::Ed25519 => Some(Self::Ed25519),
+            ssh_key::Algorithm::Ecdsa {
+                curve: EcdsaCurve::NistP256,
+            } => Some(Self::EcdsaNistP256),
+            ssh_key::Algorithm::Rsa {
+                hash: Some(HashAlg::Sha256),
+            } => Some(Self::RsaSha256),
+            ssh_key::Algorithm::Rsa {
+                hash: Some(HashAlg::Sha512),
+            } => Some(Self::RsaSha512),
+            _ => None,
+        }
+    }
+
+    /// The algorithm a key of this type signs with, or `None` for a type this crate does not use.
+    pub(crate) fn of_key(key: &PublicKey) -> Option<Self> {
+        match key.key_data() {
+            KeyData::Ed25519(_) => Some(Self::Ed25519),
+            KeyData::Ecdsa(key) if key.curve() == EcdsaCurve::NistP256 => Some(Self::EcdsaNistP256),
+            KeyData::Rsa(_) => Some(Self::RsaSha256),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Algorithm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
+
+impl FromStr for Algorithm {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self, Error> {
+        [
+            Self::Ed25519,
+            Self::EcdsaNistP256,
+            Self::RsaSha256,
+            Self::RsaSha512,
+        ]
+        .into_iter()
+        .find(|algorithm| algorithm.name() == text)
+        .ok_or(Error::UnknownAlgorithm)
+    }
+}
+
+/// What happens to a peer's key or signature that a [`Profile`] does not accept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OnOutside {
+    /// The handshake fails with [`Error::OutsideProfile`].
+    #[default]
+    Refuse,
+    /// The handshake goes on, and [`Plaintext::outside`](crate::Plaintext::outside) lists what was
+    /// outside, for the host to judge.
+    Report,
+}
+
+/// A value compared against a [`Profile`] and found outside it, as data.
+///
+/// `Display` reads `outside profile P: S is V; P accepts R`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Outside {
+    /// The profile's name.
+    pub profile: String,
+    /// The setting of the profile: `algorithms` or `rsa_bits`.
+    pub setting: &'static str,
+    /// What the peer presented, as text: an algorithm name or a bit count.
+    pub value: String,
+    /// What the profile accepts, as text: algorithm names, or `min..=max`.
+    pub accepts: String,
+}
+
+impl fmt::Display for Outside {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "outside profile {}: {} is {}; {} accepts {}",
+            self.profile, self.setting, self.value, self.profile, self.accepts
+        )
+    }
+}
+
+impl core::error::Error for Outside {}
+
+/// Which keys and signatures a side accepts from its peer: named data a person edits, and what
+/// happens to a value outside it.
+///
+/// The default profile accepts `ssh-ed25519`, `ecdsa-sha2-nistp256` and `rsa-sha2-256`
+/// signatures, and RSA keys of 2048 to 8192 bits, and refuses anything else.
+///
+/// ```
+/// use coqui_peer_ssh::{Algorithm, OnOutside, Profile};
+///
+/// let mut profile = Profile::named("only-ed25519");
+/// profile.algorithms = vec![Algorithm::Ed25519];
+/// profile.on_outside = OnOutside::Report;
+/// assert_eq!(profile.algorithms, [Algorithm::Ed25519]);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Profile {
+    /// The name a report of a value outside the profile carries.
+    pub name: String,
+    /// The signature algorithms accepted. An empty list accepts none.
+    pub algorithms: Vec<Algorithm>,
+    /// The fewest bits of an RSA key accepted.
+    pub min_rsa_bits: u32,
+    /// The most bits of an RSA key accepted.
+    pub max_rsa_bits: u32,
+    /// What a value outside the profile does.
+    pub on_outside: OnOutside,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            name: "default".to_owned(),
+            algorithms: alloc::vec![
+                Algorithm::Ed25519,
+                Algorithm::EcdsaNistP256,
+                Algorithm::RsaSha256
+            ],
+            min_rsa_bits: 2048,
+            max_rsa_bits: 8192,
+            on_outside: OnOutside::Refuse,
+        }
+    }
+}
+
+impl Profile {
+    /// The default profile under another name.
+    #[must_use]
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Self::default()
+        }
+    }
+
+    fn judge(&self, outside: Outside, found: &mut Vec<Outside>) -> Result<(), Error> {
+        match self.on_outside {
+            OnOutside::Refuse => Err(Error::OutsideProfile(outside)),
+            OnOutside::Report => {
+                found.push(outside);
+                Ok(())
+            }
+        }
+    }
+
+    /// Compares a signature algorithm with the profile.
+    pub(crate) fn check_algorithm(
+        &self,
+        algorithm: Algorithm,
+        found: &mut Vec<Outside>,
+    ) -> Result<(), Error> {
+        if self.algorithms.contains(&algorithm) {
+            return Ok(());
+        }
+        let accepts = self
+            .algorithms
+            .iter()
+            .map(|algorithm| algorithm.name())
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.judge(
+            Outside {
+                profile: self.name.clone(),
+                setting: "algorithms",
+                value: algorithm.name().to_owned(),
+                accepts,
+            },
+            found,
+        )
+    }
+
+    /// Compares an RSA key's size with the profile; other keys have no size to compare.
+    pub(crate) fn check_key(&self, key: &PublicKey, found: &mut Vec<Outside>) -> Result<(), Error> {
+        let KeyData::Rsa(rsa) = key.key_data() else {
+            return Ok(());
+        };
+        let bits = rsa.key_size();
+        if (self.min_rsa_bits..=self.max_rsa_bits).contains(&bits) {
+            return Ok(());
+        }
+        self.judge(
+            Outside {
+                profile: self.name.clone(),
+                setting: "rsa_bits",
+                value: bits.to_string(),
+                accepts: alloc::format!("{}..={}", self.min_rsa_bits, self.max_rsa_bits),
+            },
+            found,
+        )
+    }
+}
