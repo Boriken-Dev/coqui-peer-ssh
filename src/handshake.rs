@@ -29,8 +29,9 @@ pub fn random() -> Random {
 /// What a completed run of the SSH method yields: the proof of who the peer is, and nothing that
 /// protects what follows.
 ///
-/// This method encrypts nothing and adds no session key, so [`Established::key`] is `None` and
-/// everything the caller sends after the handshake travels as it chooses to send it. The
+/// This method encrypts nothing and adds no session key. [`Established::key`] is the peer's public
+/// key material, for a `TrustStore`, as in the other methods; this type is what says that nothing
+/// is protected, and everything the caller sends after the handshake travels as it chooses to send it. The
 /// handshake authenticates keys and does not protect the channel it ran on: without a
 /// [`channel_binding`](SshBuilder::channel_binding), a party carrying the connection can forward
 /// both sides' messages unchanged and then speak for either, and with one it can still read and
@@ -38,8 +39,6 @@ pub fn random() -> Random {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Plaintext {
-    /// The peer's key, as a trust store holds it. Its id is [`Established::peer`].
-    pub peer_key: KeyMaterial,
     /// What the peer presented that was outside the [`Profile`], when the profile reports and
     /// does not refuse. Empty otherwise.
     pub outside: Vec<Outside>,
@@ -286,7 +285,7 @@ pub struct SshHandshake {
     source: Option<SocketAddr>,
     state: State,
     outbound: VecDeque<Vec<u8>>,
-    result: Option<Plaintext>,
+    result: Option<(KeyMaterial, Plaintext)>,
 }
 
 impl SshHandshake {
@@ -332,7 +331,7 @@ impl SshHandshake {
     }
 
     fn finish_with(&mut self, peer_key: KeyMaterial, outside: Vec<Outside>) {
-        self.result = Some(Plaintext { peer_key, outside });
+        self.result = Some((peer_key, Plaintext { outside }));
         self.state = State::Done;
     }
 
@@ -474,10 +473,10 @@ impl Handshake for SshHandshake {
         if !self.is_complete() {
             return Err(Error::State);
         }
-        let session = self.result.ok_or(Error::State)?;
+        let (key, session) = self.result.ok_or(Error::State)?;
         Ok(Established {
-            peer: session.peer_key.id(),
-            key: None,
+            peer: key.id(),
+            key: Some(key),
             session,
         })
     }

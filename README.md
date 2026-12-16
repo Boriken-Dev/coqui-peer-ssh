@@ -84,7 +84,7 @@ Everything is at the crate root.
 | --- | --- |
 | `Identity` | an OpenSSH key: read from a file, generated, or behind a signing callback |
 | `Ssh`, `SshBuilder`, `SshHandshake` | the `coqui_peer::Method`, in both roles |
-| `Plaintext` | what a run yields: the peer's key, and what was outside the profile; no session keys |
+| `Plaintext` | what a run yields: what was outside the profile; its type says nothing is encrypted |
 | `Trust`, `Admit` | whom a role admits: fixed pins, a `TrustStore`, or the host's decision |
 | `Profile`, `Algorithm`, `OnOutside`, `Outside` | which algorithms and RSA sizes are accepted, and the report of a value outside |
 | `pair` | `coqui_peer::pair`, for pairing over any channel |

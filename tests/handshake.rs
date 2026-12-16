@@ -22,11 +22,11 @@ fn mutual_authentication_over_an_in_memory_transport() {
 
     assert_eq!(near.peer, server.peer_id());
     assert_eq!(far.peer, client.peer_id());
-    // The method encrypts nothing, and says so: no key, and a `Plaintext` output.
-    assert!(near.key.is_none() && far.key.is_none());
-    assert_eq!(near.session.peer_key, server.key_material());
-    assert_eq!(far.session.peer_key, client.key_material());
-    assert_eq!(near.session.peer_key.method, "ssh");
+    // `key` is the peer's public key for a trust store; the output type says nothing is encrypted.
+    assert_eq!(near.key, Some(server.key_material()));
+    assert_eq!(far.key, Some(client.key_material()));
+    assert_eq!(near.key.as_ref().unwrap().method, "ssh");
+    assert_eq!(near.key.unwrap().id(), near.peer);
     assert!(near.session.outside.is_empty() && far.session.outside.is_empty());
 }
 

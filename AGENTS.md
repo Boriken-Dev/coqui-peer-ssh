@@ -48,11 +48,11 @@ pub const NONCE_LEN: usize = 32;
 pub const TRANSCRIPT_LABEL: &[u8] = b"coqui-peer-ssh v1";
 ```
 
-`finish` gives `Established { peer, key: None, session: Plaintext }`. `peer` is the id of the peer's key. `key` is `None`
-because the method has no session key; the peer's key material is `session.peer_key`.
+`finish` gives `Established { peer, key: Some(peer key), session: Plaintext }`. `peer` is the id of the peer's key, and `key`
+is its material for a `TrustStore`, as in the other methods; the method has no session key, and `Plaintext` is what says so.
 
 ```rust
-#[non_exhaustive] pub struct Plaintext { pub peer_key: KeyMaterial, pub outside: Vec<Outside> }   // Debug, Clone, Eq
+#[non_exhaustive] pub struct Plaintext { pub outside: Vec<Outside> }   // Debug, Clone, Eq
 ```
 
 `Plaintext` is the output type and says that nothing here is encrypted or bound to the connection: what follows the
