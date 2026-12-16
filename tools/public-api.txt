@@ -29,6 +29,7 @@ pub coqui_peer_ssh::Error::OutsideProfile(coqui_peer_ssh::Outside)
 pub coqui_peer_ssh::Error::Random
 pub coqui_peer_ssh::Error::Signer
 pub coqui_peer_ssh::Error::State
+pub coqui_peer_ssh::Error::TooLong
 pub coqui_peer_ssh::Error::UnknownAlgorithm
 pub coqui_peer_ssh::Error::Unsupported
 pub coqui_peer_ssh::Error::Untrusted
@@ -78,8 +79,8 @@ impl core::error::Error for coqui_peer_ssh::Outside
 impl core::fmt::Display for coqui_peer_ssh::Outside
 pub fn coqui_peer_ssh::Outside::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct coqui_peer_ssh::Plaintext
+pub coqui_peer_ssh::Plaintext::bound: bool
 pub coqui_peer_ssh::Plaintext::outside: alloc::vec::Vec<coqui_peer_ssh::Outside>
-pub coqui_peer_ssh::Plaintext::peer_key: coqui_peer::key::KeyMaterial
 #[non_exhaustive] pub struct coqui_peer_ssh::Profile
 pub coqui_peer_ssh::Profile::algorithms: alloc::vec::Vec<coqui_peer_ssh::Algorithm>
 pub coqui_peer_ssh::Profile::max_rsa_bits: u32
@@ -95,6 +96,7 @@ impl coqui_peer_ssh::Ssh
 pub fn coqui_peer_ssh::Ssh::builder(coqui_peer_ssh::Identity) -> coqui_peer_ssh::SshBuilder
 pub fn coqui_peer_ssh::Ssh::identity(&self) -> &coqui_peer_ssh::Identity
 pub fn coqui_peer_ssh::Ssh::profile(&self) -> &coqui_peer_ssh::Profile
+pub fn coqui_peer_ssh::Ssh::purpose(&self) -> &[u8]
 impl coqui_peer::method::Method for coqui_peer_ssh::Ssh
 pub type coqui_peer_ssh::Ssh::Handshake = coqui_peer_ssh::SshHandshake
 pub fn coqui_peer_ssh::Ssh::initiate(&self) -> core::result::Result<coqui_peer_ssh::SshHandshake, coqui_peer_ssh::Error>
@@ -105,12 +107,14 @@ pub fn coqui_peer_ssh::Ssh::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::f
 pub struct coqui_peer_ssh::SshBuilder
 impl coqui_peer_ssh::SshBuilder
 pub fn coqui_peer_ssh::SshBuilder::build(self) -> coqui_peer_ssh::Ssh
-pub fn coqui_peer_ssh::SshBuilder::channel_binding(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> Self
 pub fn coqui_peer_ssh::SshBuilder::initiators(self, coqui_peer_ssh::Trust) -> Self
 pub fn coqui_peer_ssh::SshBuilder::profile(self, coqui_peer_ssh::Profile) -> Self
+pub fn coqui_peer_ssh::SshBuilder::purpose(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> Self
 pub fn coqui_peer_ssh::SshBuilder::random(self, coqui_peer::random::Random) -> Self
 pub fn coqui_peer_ssh::SshBuilder::responders(self, coqui_peer_ssh::Trust) -> Self
 pub struct coqui_peer_ssh::SshHandshake
+impl coqui_peer_ssh::SshHandshake
+pub fn coqui_peer_ssh::SshHandshake::bind(self, &[u8]) -> core::result::Result<Self, coqui_peer_ssh::Error>
 impl coqui_peer::method::Handshake for coqui_peer_ssh::SshHandshake
 pub type coqui_peer_ssh::SshHandshake::Error = coqui_peer_ssh::Error
 pub type coqui_peer_ssh::SshHandshake::Output = coqui_peer_ssh::Plaintext
@@ -122,6 +126,7 @@ pub fn coqui_peer_ssh::SshHandshake::transmit(&mut self) -> core::result::Result
 impl core::fmt::Debug for coqui_peer_ssh::SshHandshake
 pub fn coqui_peer_ssh::SshHandshake::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const coqui_peer_ssh::MAX_HANDSHAKE_MESSAGE: usize
+pub const coqui_peer_ssh::MAX_KEY_FILE: usize
 pub const coqui_peer_ssh::METHOD: &str
 pub const coqui_peer_ssh::NONCE_LEN: usize
 pub const coqui_peer_ssh::TRANSCRIPT_LABEL: &[u8]

@@ -34,7 +34,7 @@ cargo add --git https://github.com/Boriken-Dev/coqui-peer-ssh --rev <commit> coq
 This crate names `coqui-peer` by git revision. A consumer that uses `coqui-peer` directly names the same revision, as
 `Cargo.toml` here does, so both see one `PeerId` type.
 
-There are no Cargo features. Rust 1.89 or later. A build depends on `coqui-peer`, `ssh-key`, `signature`, `getrandom` and `zeroize`.
+There are no Cargo features. Rust 1.89 or later. A build depends on `coqui-peer`, `ssh-key`, `ed25519-dalek`, `signature`, `getrandom` and `zeroize`.
 
 ## Quick start
 
