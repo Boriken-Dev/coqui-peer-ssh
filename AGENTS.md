@@ -24,6 +24,7 @@ pub struct Ssh;                                  // Clone (shares one configurat
 impl Ssh {
     pub fn builder(identity: Identity) -> SshBuilder;
     pub fn identity(&self) -> &Identity;  pub fn profile(&self) -> &Profile;
+    pub fn purpose(&self) -> &[u8];
 }
 pub struct SshBuilder;                           // #[must_use], Debug
 impl SshBuilder {
@@ -31,6 +32,7 @@ impl SshBuilder {
     pub fn initiators(self, Trust) -> Self;      // whom respond() admits as the initiator
     pub fn profile(self, Profile) -> Self;       // default: Profile::default()
     pub fn random(self, Random) -> Self;         // default: random(), the operating system's
+    pub fn purpose(self, impl Into<Vec<u8>>) -> Self;     // default: none (empty); an application label signed into the transcript
     pub fn build(self) -> Ssh;
 }
 impl Method for Ssh {                            // name() == "ssh"
@@ -85,6 +87,12 @@ public key to `with_signer` and sign through an SSH agent. The signer is called 
 drives it, with the transcript and the algorithm to sign in (`rsa-sha2-256` for an RSA key); the handshake refuses a
 signature of another algorithm or that does not verify under `public` (`Error::Signer`), so a callback that signs
 with the wrong key never sends anything. A private key is never read from the environment.
+
+## Purpose
+
+`SshBuilder::purpose(bytes)` gives the method an application label (`"example.org file sync"`) that is signed into every
+transcript, as a length-prefixed `string` before the binding, and never sent. Both ends must give the same bytes or the run
+fails with `Error::BadProof`; empty is none. It keeps a proof made for one use from standing for another.
 
 ## Channel binding
 

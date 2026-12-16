@@ -31,6 +31,7 @@ transcript(role) = "coqui-peer-ssh v1"          17 bytes, no length
                  || role                        1 byte: 01 initiator, 02 responder
                  || nonce_i || nonce_r          32 bytes each
                  || string key_i || string key_r
+                 || string purpose            empty when no purpose is given
                  || string binding            empty when no channel binding is given
 ```
 
@@ -38,6 +39,13 @@ transcript(role) = "coqui-peer-ssh v1"          17 bytes, no length
 `transcript(01)`. Each side signs with the algorithm of its key: `ssh-ed25519`, `ecdsa-sha2-nistp256`, or, for an RSA
 key, `rsa-sha2-256`. The two signatures cover the same nonces and keys and differ by the role byte, so neither can stand
 in for the other.
+
+## Purpose
+
+A side may be given a **purpose**: an application label, such as `"example.org file sync"`, signed as the `string purpose`
+of the transcript and never sent. Both ends must hold the same bytes, so a proof made for one use fails for another that
+holds a different label. The empty string means none. It is part of version 1 from the start: a transcript without the field
+could not be told from one with an empty label, so it cannot be added later without a new version.
 
 ## Channel binding
 

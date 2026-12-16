@@ -53,6 +53,7 @@ struct Config {
     initiators: Option<Trust>,
     profile: Profile,
     random: Random,
+    purpose: Vec<u8>,
 }
 
 /// The SSH-key method: an [`Identity`], whom it admits in each role, and the [`Profile`] its
@@ -97,6 +98,7 @@ pub struct SshBuilder {
     initiators: Option<Trust>,
     profile: Profile,
     random: Option<Random>,
+    purpose: Vec<u8>,
 }
 
 impl SshBuilder {
@@ -128,6 +130,15 @@ impl SshBuilder {
         self
     }
 
+    /// What this method is for: an application label, signed into every transcript and never sent,
+    /// so a proof made for one use does not stand for another (`"example.org file sync"`). Both
+    /// ends must give the same bytes, or the run fails with [`Error::BadProof`]. Empty, the default,
+    /// is none. A value of 4 GiB or more is [`Error::TooLong`] when a handshake signs.
+    pub fn purpose(mut self, purpose: impl Into<Vec<u8>>) -> Self {
+        self.purpose = purpose.into();
+        self
+    }
+
     /// The method.
     #[must_use]
     pub fn build(self) -> Ssh {
@@ -137,6 +148,7 @@ impl SshBuilder {
             initiators: self.initiators,
             profile: self.profile,
             random: self.random.unwrap_or_else(random),
+            purpose: self.purpose,
         }))
     }
 }
@@ -150,6 +162,7 @@ impl Ssh {
             initiators: None,
             profile: Profile::default(),
             random: None,
+            purpose: Vec::new(),
         }
     }
 
@@ -157,6 +170,12 @@ impl Ssh {
     #[must_use]
     pub fn identity(&self) -> &Identity {
         &self.0.identity
+    }
+
+    /// The purpose label signed into every transcript; empty when there is none.
+    #[must_use]
+    pub fn purpose(&self) -> &[u8] {
+        &self.0.purpose
     }
 
     /// The profile the peer's key and signature are compared against.
@@ -371,6 +390,7 @@ impl SshHandshake {
                     &nonce_responder,
                     &peer.blob,
                     identity.wire_key(),
+                    &config.purpose,
                     &self.binding,
                 )?;
                 let signature = identity.sign(&signed)?;
@@ -403,6 +423,7 @@ impl SshHandshake {
                     &nonce_responder,
                     identity.wire_key(),
                     &peer.blob,
+                    &config.purpose,
                     &self.binding,
                 )?;
                 self.verify(&peer, &signed, signature, &mut outside)?;
@@ -413,6 +434,7 @@ impl SshHandshake {
                     &nonce_responder,
                     identity.wire_key(),
                     &peer.blob,
+                    &config.purpose,
                     &self.binding,
                 )?;
                 let signature = identity.sign(&signed)?;
@@ -436,6 +458,7 @@ impl SshHandshake {
                     &nonce_responder,
                     &peer.blob,
                     identity.wire_key(),
+                    &config.purpose,
                     &self.binding,
                 )?;
                 self.verify(&peer, &signed, signature, &mut outside)?;

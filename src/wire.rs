@@ -48,8 +48,10 @@ pub(crate) fn transcript(
     nonce_responder: &[u8; NONCE_LEN],
     key_initiator: &[u8],
     key_responder: &[u8],
+    purpose: &[u8],
     binding: &[u8],
 ) -> Result<Vec<u8>, Error> {
+    checked_len(purpose.len())?;
     checked_len(binding.len())?;
     let mut out = Vec::with_capacity(
         TRANSCRIPT_LABEL.len()
@@ -66,6 +68,7 @@ pub(crate) fn transcript(
     out.extend_from_slice(nonce_responder);
     field(&mut out, key_initiator);
     field(&mut out, key_responder);
+    field(&mut out, purpose);
     field(&mut out, binding);
     Ok(out)
 }

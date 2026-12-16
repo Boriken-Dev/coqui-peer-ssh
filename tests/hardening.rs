@@ -63,6 +63,7 @@ fn responder_transcript(
     string(&mut out, key_initiator);
     string(&mut out, key_responder);
     string(&mut out, b"");
+    string(&mut out, b"");
     out
 }
 
