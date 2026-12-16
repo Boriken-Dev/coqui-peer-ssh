@@ -39,6 +39,19 @@ impl Algorithm {
         }
     }
 
+    /// Whether two algorithms are of one key type: the two RSA ones are.
+    pub(crate) fn same_key(self, other: Self) -> bool {
+        self.key_name() == other.key_name()
+    }
+
+    /// The name of the key type this algorithm signs with.
+    pub(crate) const fn key_name(self) -> &'static str {
+        match self {
+            Self::RsaSha256 | Self::RsaSha512 => "ssh-rsa",
+            other => other.name(),
+        }
+    }
+
     /// The algorithm of a signature, or `None` for one this crate does not verify.
     pub(crate) fn of_signature(signature: &Signature) -> Option<Self> {
         match signature.algorithm() {
@@ -184,11 +197,21 @@ impl Profile {
         }
     }
 
+    fn accepted_names(&self) -> String {
+        self.algorithms
+            .iter()
+            .map(|algorithm| algorithm.name())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     fn judge(&self, outside: Outside, found: &mut Vec<Outside>) -> Result<(), Error> {
         match self.on_outside {
             OnOutside::Refuse => Err(Error::OutsideProfile(outside)),
             OnOutside::Report => {
-                found.push(outside);
+                if !found.contains(&outside) {
+                    found.push(outside);
+                }
                 Ok(())
             }
         }
@@ -203,12 +226,7 @@ impl Profile {
         if self.algorithms.contains(&algorithm) {
             return Ok(());
         }
-        let accepts = self
-            .algorithms
-            .iter()
-            .map(|algorithm| algorithm.name())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let accepts = self.accepted_names();
         self.judge(
             Outside {
                 profile: self.name.clone(),
@@ -220,8 +238,31 @@ impl Profile {
         )
     }
 
-    /// Compares an RSA key's size with the profile; other keys have no size to compare.
+    /// Compares a key with the profile: its type must be one that some accepted algorithm signs
+    /// with, and an RSA key must be of an accepted size. A type this crate cannot verify is
+    /// [`Error::UnknownAlgorithm`].
     pub(crate) fn check_key(&self, key: &PublicKey, found: &mut Vec<Outside>) -> Result<(), Error> {
+        let kind = Algorithm::of_key(key).ok_or(Error::UnknownAlgorithm)?;
+        if !self
+            .algorithms
+            .iter()
+            .any(|algorithm| algorithm.same_key(kind))
+        {
+            let accepts = self.accepted_names();
+            self.judge(
+                Outside {
+                    profile: self.name.clone(),
+                    setting: "algorithms",
+                    value: kind.key_name().to_owned(),
+                    accepts,
+                },
+                found,
+            )?;
+        }
+        self.check_rsa_size(key, found)
+    }
+
+    fn check_rsa_size(&self, key: &PublicKey, found: &mut Vec<Outside>) -> Result<(), Error> {
         let KeyData::Rsa(rsa) = key.key_data() else {
             return Ok(());
         };

@@ -115,3 +115,85 @@ fn algorithms_have_their_ssh_names_and_parse_back() {
     }
     assert!("ssh-rsa".parse::<Algorithm>().is_err());
 }
+
+fn string(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn ed25519_only() -> Profile {
+    let mut profile = Profile::named("ed25519-only");
+    profile.algorithms = vec![Algorithm::Ed25519];
+    profile
+}
+
+/// A responder whose profile does not take the offered key's type refuses it before it spends
+/// a signature on it.
+#[test]
+fn the_responder_checks_the_key_type_before_it_signs() {
+    use coqui_peer::{Handshake, Method};
+
+    let (client, server) = (identity(Kind::EcdsaNistP256), identity(Kind::Ed25519));
+    let listening = Ssh::builder(server)
+        .initiators(Trust::asked(|_, _, _| true))
+        .profile(ed25519_only())
+        .build();
+    let dialing = Ssh::builder(client)
+        .responders(Trust::asked(|_, _, _| true))
+        .build();
+    let offer = dialing.initiate().unwrap().transmit().unwrap().unwrap();
+    let mut handshake = listening.respond(None).unwrap();
+    let Err(Error::OutsideProfile(outside)) = handshake.receive(&offer) else {
+        panic!("the offer was taken");
+    };
+    assert_eq!(
+        (outside.setting, outside.value.as_str()),
+        ("algorithms", "ecdsa-sha2-nistp256")
+    );
+    assert!(handshake.transmit().is_err(), "nothing was signed for it");
+}
+
+/// An initiator refuses an answer by a key outside its profile on the key alone, before it looks
+/// at the signature: this one is not a signature at all.
+#[test]
+fn the_initiator_checks_the_key_type_before_it_verifies() {
+    use coqui_peer::{Handshake, Method};
+
+    let (client, server) = (identity(Kind::Ed25519), identity(Kind::EcdsaNistP256));
+    let dialing = Ssh::builder(client)
+        .responders(Trust::asked(|_, _, _| true))
+        .profile(ed25519_only())
+        .build();
+    let mut handshake = dialing.initiate().unwrap();
+    let _ = handshake.transmit().unwrap();
+    let mut answer = vec![1, 2];
+    answer.extend_from_slice(&[5; 32]);
+    string(&mut answer, server.wire_key());
+    string(&mut answer, b"not a signature");
+    assert!(matches!(
+        handshake.receive(&answer),
+        Err(Error::OutsideProfile(_))
+    ));
+}
+
+#[test]
+fn a_key_type_the_crate_does_not_verify_is_not_an_algorithm_outside_a_profile() {
+    use coqui_peer::{Handshake, Method};
+
+    let listening = Ssh::builder(identity(Kind::Ed25519))
+        .initiators(Trust::asked(|_, _, _| true))
+        .build();
+    let mut key = Vec::new();
+    string(&mut key, b"ssh-dss");
+    for _ in 0..4 {
+        string(&mut key, &[1]);
+    }
+    let mut offer = vec![1, 1];
+    offer.extend_from_slice(&[5; 32]);
+    string(&mut offer, &key);
+    let mut handshake = listening.respond(None).unwrap();
+    assert!(matches!(
+        handshake.receive(&offer),
+        Err(Error::UnknownAlgorithm)
+    ));
+}
