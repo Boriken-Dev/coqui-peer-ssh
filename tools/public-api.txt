@@ -105,6 +105,7 @@ pub fn coqui_peer_ssh::Ssh::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::f
 pub struct coqui_peer_ssh::SshBuilder
 impl coqui_peer_ssh::SshBuilder
 pub fn coqui_peer_ssh::SshBuilder::build(self) -> coqui_peer_ssh::Ssh
+pub fn coqui_peer_ssh::SshBuilder::channel_binding(self, impl core::convert::Into<alloc::vec::Vec<u8>>) -> Self
 pub fn coqui_peer_ssh::SshBuilder::initiators(self, coqui_peer_ssh::Trust) -> Self
 pub fn coqui_peer_ssh::SshBuilder::profile(self, coqui_peer_ssh::Profile) -> Self
 pub fn coqui_peer_ssh::SshBuilder::random(self, coqui_peer::random::Random) -> Self

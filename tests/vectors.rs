@@ -9,7 +9,18 @@ use serde_json::{Value, json};
 
 use common::run_handshakes;
 
-const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors/exchange.json");
+/// The recorded exchanges: with no channel binding, and with one.
+const VARIANTS: [(&str, Option<&[u8]>); 2] = [
+    ("exchange.json", None),
+    (
+        "exchange_bound.json",
+        Some(b"a TLS exporter value, 32 bytes of it"),
+    ),
+];
+
+fn path(file: &str) -> String {
+    format!("{}/tests/vectors/{file}", env!("CARGO_MANIFEST_DIR"))
+}
 
 // Fixed inputs. The seeds are test keys; the nonces are what each side's random source yields.
 const INITIATOR_SEED: [u8; 32] = [0x11; 32];
@@ -35,22 +46,30 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-fn methods() -> (Identity, Identity, Ssh, Ssh) {
+fn methods(binding: Option<&[u8]>) -> (Identity, Identity, Ssh, Ssh) {
     let initiator = Identity::generate_with(&fixed(INITIATOR_SEED)).unwrap();
     let responder = Identity::generate_with(&fixed(RESPONDER_SEED)).unwrap();
-    let dialing = Ssh::builder(initiator.clone())
-        .responders(Trust::pinned([responder.peer_id()]))
-        .random(fixed(INITIATOR_NONCE))
-        .build();
-    let listening = Ssh::builder(responder.clone())
-        .initiators(Trust::pinned([initiator.peer_id()]))
-        .random(fixed(RESPONDER_NONCE))
-        .build();
+    let bound = |builder: coqui_peer_ssh::SshBuilder| match binding {
+        Some(binding) => builder.channel_binding(binding),
+        None => builder,
+    };
+    let dialing = bound(
+        Ssh::builder(initiator.clone())
+            .responders(Trust::pinned([responder.peer_id()]))
+            .random(fixed(INITIATOR_NONCE)),
+    )
+    .build();
+    let listening = bound(
+        Ssh::builder(responder.clone())
+            .initiators(Trust::pinned([initiator.peer_id()]))
+            .random(fixed(RESPONDER_NONCE)),
+    )
+    .build();
     (initiator, responder, dialing, listening)
 }
 
-fn record() -> Value {
-    let (initiator, responder, dialing, listening) = methods();
+fn record(binding: Option<&[u8]>) -> Value {
+    let (initiator, responder, dialing, listening) = methods(binding);
     let mut messages = Vec::new();
     let outcome = run_handshakes(
         dialing.initiate().unwrap(),
@@ -63,6 +82,7 @@ fn record() -> Value {
     assert!(outcome.dialer.is_ok() && outcome.listener.is_ok());
     json!({
         "description": "One ssh-ed25519 exchange of coqui-peer-ssh v1: three messages, initiator, responder, initiator.",
+        "binding": binding.map(hex),
         "initiator": {
             "seed": hex(&INITIATOR_SEED),
             "nonce": hex(&INITIATOR_NONCE),
@@ -79,29 +99,43 @@ fn record() -> Value {
     })
 }
 
-fn recorded() -> Value {
-    serde_json::from_str(&std::fs::read_to_string(FILE).expect("tests/vectors/exchange.json"))
+fn recorded(file: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path(file)).expect("a recorded exchange"))
         .unwrap()
 }
 
 /// `cargo test --test vectors -- --ignored regenerate` rewrites the file.
 #[test]
-#[ignore = "writes tests/vectors/exchange.json"]
+#[ignore = "writes tests/vectors/*.json"]
 fn regenerate() {
-    let mut text = serde_json::to_string_pretty(&record()).unwrap();
-    text.push('\n');
-    std::fs::write(FILE, text).unwrap();
+    for (file, binding) in VARIANTS {
+        let mut text = serde_json::to_string_pretty(&record(binding)).unwrap();
+        text.push('\n');
+        std::fs::write(path(file), text).unwrap();
+    }
 }
 
 #[test]
 fn the_recorded_exchange_is_what_the_code_makes() {
-    assert_eq!(recorded(), record());
+    for (file, binding) in VARIANTS {
+        the_recorded_exchange_is_what_the_code_makes_in(file, binding);
+    }
+}
+
+fn the_recorded_exchange_is_what_the_code_makes_in(file: &str, binding: Option<&[u8]>) {
+    assert_eq!(recorded(file), record(binding));
 }
 
 #[test]
 fn the_recorded_keys_have_the_recorded_ids_and_encodings() {
-    let (initiator, responder, _, _) = methods();
-    let vectors = recorded();
+    for (file, binding) in VARIANTS {
+        the_recorded_keys_have_the_recorded_ids_and_encodings_in(file, binding);
+    }
+}
+
+fn the_recorded_keys_have_the_recorded_ids_and_encodings_in(file: &str, binding: Option<&[u8]>) {
+    let (initiator, responder, _, _) = methods(binding);
+    let vectors = recorded(file);
     for (side, identity) in [("initiator", &initiator), ("responder", &responder)] {
         assert_eq!(vectors[side]["id"], identity.peer_id().to_string());
         assert_eq!(
@@ -117,7 +151,15 @@ fn the_recorded_keys_have_the_recorded_ids_and_encodings() {
 
 #[test]
 fn the_recorded_messages_have_the_documented_layout() {
-    let vectors = recorded();
+    for (file, binding) in VARIANTS {
+        the_recorded_messages_have_the_documented_layout_in(file, binding);
+    }
+}
+
+fn the_recorded_messages_have_the_documented_layout_in(file: &str, binding: Option<&[u8]>) {
+    let vectors = recorded(file);
+    // The binding is signed and not sent, so it is in the file and in no message.
+    assert_eq!(vectors["binding"].as_str().map(unhex).as_deref(), binding);
     let messages: Vec<Vec<u8>> = vectors["messages"]
         .as_array()
         .unwrap()
@@ -149,8 +191,19 @@ fn the_recorded_messages_have_the_documented_layout() {
 
 #[test]
 fn a_responder_that_is_sent_the_recorded_messages_concludes_with_the_recorded_peer() {
-    let (initiator, _, _, listening) = methods();
-    let vectors = recorded();
+    for (file, binding) in VARIANTS {
+        a_responder_that_is_sent_the_recorded_messages_concludes_with_the_recorded_peer_in(
+            file, binding,
+        );
+    }
+}
+
+fn a_responder_that_is_sent_the_recorded_messages_concludes_with_the_recorded_peer_in(
+    file: &str,
+    binding: Option<&[u8]>,
+) {
+    let (initiator, _, _, listening) = methods(binding);
+    let vectors = recorded(file);
     let messages: Vec<Vec<u8>> = vectors["messages"]
         .as_array()
         .unwrap()
@@ -168,8 +221,19 @@ fn a_responder_that_is_sent_the_recorded_messages_concludes_with_the_recorded_pe
 
 #[test]
 fn an_initiator_that_is_sent_the_recorded_answer_sends_the_recorded_confirmation() {
-    let (_, responder, dialing, _) = methods();
-    let vectors = recorded();
+    for (file, binding) in VARIANTS {
+        an_initiator_that_is_sent_the_recorded_answer_sends_the_recorded_confirmation_in(
+            file, binding,
+        );
+    }
+}
+
+fn an_initiator_that_is_sent_the_recorded_answer_sends_the_recorded_confirmation_in(
+    file: &str,
+    binding: Option<&[u8]>,
+) {
+    let (_, responder, dialing, _) = methods(binding);
+    let vectors = recorded(file);
     let messages: Vec<Vec<u8>> = vectors["messages"]
         .as_array()
         .unwrap()
@@ -185,18 +249,41 @@ fn an_initiator_that_is_sent_the_recorded_answer_sends_the_recorded_confirmation
 
 #[test]
 fn a_recorded_message_with_a_nonce_of_another_run_does_not_verify() {
-    let (_, _, dialing, listening) = methods();
-    let vectors = recorded();
+    for (file, binding) in VARIANTS {
+        a_recorded_message_with_a_nonce_of_another_run_does_not_verify_in(file, binding);
+    }
+}
+
+fn a_recorded_message_with_a_nonce_of_another_run_does_not_verify_in(
+    file: &str,
+    binding: Option<&[u8]>,
+) {
+    let (_, _, dialing, listening) = methods(binding);
+    let vectors = recorded(file);
     let confirm = unhex(vectors["messages"][2].as_str().unwrap());
     let offer = unhex(vectors["messages"][0].as_str().unwrap());
     // The same offer to a responder that draws another nonce: the recorded confirmation signs
     // the recorded responder nonce, so it does not verify.
-    let other = Ssh::builder(Identity::generate_with(&fixed(RESPONDER_SEED)).unwrap())
+    let mut other = Ssh::builder(Identity::generate_with(&fixed(RESPONDER_SEED)).unwrap())
         .initiators(Trust::pinned([dialing.identity().peer_id()]))
-        .random(fixed([0xc3; 32]))
-        .build();
+        .random(fixed([0xc3; 32]));
+    if let Some(binding) = binding {
+        other = other.channel_binding(binding);
+    }
+    let other = other.build();
     let mut handshake = other.respond(None).unwrap();
     handshake.receive(&offer).unwrap();
     assert!(matches!(handshake.receive(&confirm), Err(Error::BadProof)));
     let _ = listening;
+}
+
+#[test]
+fn the_bound_exchange_does_not_verify_without_its_binding() {
+    let (_, _, unbound, _) = methods(None);
+    let vectors = recorded("exchange_bound.json");
+    let offer = unhex(vectors["messages"][0].as_str().unwrap());
+    let answer = unhex(vectors["messages"][1].as_str().unwrap());
+    let mut handshake = unbound.initiate().unwrap();
+    assert_eq!(handshake.transmit().unwrap().unwrap(), offer);
+    assert!(matches!(handshake.receive(&answer), Err(Error::BadProof)));
 }

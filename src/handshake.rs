@@ -31,9 +31,10 @@ pub fn random() -> Random {
 ///
 /// This method encrypts nothing and adds no session key, so [`Established::key`] is `None` and
 /// everything the caller sends after the handshake travels as it chooses to send it. The
-/// handshake alone binds nothing to the connection it ran on: a party carrying that connection
-/// can forward both sides' messages unchanged and then speak for either. Run it inside an
-/// encrypted channel the caller trusts, or accept that it only says who answered.
+/// handshake authenticates keys and does not protect the channel it ran on: without a
+/// [`channel_binding`](SshBuilder::channel_binding), a party carrying the connection can forward
+/// both sides' messages unchanged and then speak for either, and with one it can still read and
+/// change everything after them. Run it under an encrypted transport, bound to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Plaintext {
@@ -50,6 +51,7 @@ struct Config {
     initiators: Option<Trust>,
     profile: Profile,
     random: Random,
+    binding: Vec<u8>,
 }
 
 /// The SSH-key method: an [`Identity`], whom it admits in each role, and the [`Profile`] its
@@ -94,6 +96,7 @@ pub struct SshBuilder {
     initiators: Option<Trust>,
     profile: Profile,
     random: Option<Random>,
+    binding: Vec<u8>,
 }
 
 impl SshBuilder {
@@ -125,6 +128,19 @@ impl SshBuilder {
         self
     }
 
+    /// Binds every run of this method to `binding`, a value of the transport both ends can read:
+    /// a TLS exporter value, or Noise's handshake hash, when each end terminates that channel itself.
+    ///
+    /// The value is signed in the transcript and never sent, so two ends holding different values
+    /// (a relay joining two channels) fail with [`Error::BadProof`]. Both ends must give the same
+    /// bytes. The empty value is the same as giving none, and a method is built for one channel:
+    /// build another for the next. Without a binding the handshake authenticates keys and nothing
+    /// else: it does not protect the channel it ran on.
+    pub fn channel_binding(mut self, binding: impl Into<Vec<u8>>) -> Self {
+        self.binding = binding.into();
+        self
+    }
+
     /// The method.
     #[must_use]
     pub fn build(self) -> Ssh {
@@ -134,6 +150,7 @@ impl SshBuilder {
             initiators: self.initiators,
             profile: self.profile,
             random: self.random.unwrap_or_else(random),
+            binding: self.binding,
         }))
     }
 }
@@ -147,6 +164,7 @@ impl Ssh {
             initiators: None,
             profile: Profile::default(),
             random: None,
+            binding: Vec::new(),
         }
     }
 
@@ -334,6 +352,7 @@ impl SshHandshake {
                     &nonce_responder,
                     &peer.blob,
                     identity.wire_key(),
+                    &config.binding,
                 );
                 let signature = identity.sign(&signed)?;
                 let mut message = alloc::vec![VERSION, ANSWER];
@@ -365,6 +384,7 @@ impl SshHandshake {
                     &nonce_responder,
                     identity.wire_key(),
                     &peer.blob,
+                    &config.binding,
                 );
                 self.verify(&peer, &signed, signature, &mut outside)?;
                 let material = self.admit(&peer, config.responders.as_ref(), false)?;
@@ -374,6 +394,7 @@ impl SshHandshake {
                     &nonce_responder,
                     identity.wire_key(),
                     &peer.blob,
+                    &config.binding,
                 );
                 let signature = identity.sign(&signed)?;
                 let mut message = alloc::vec![VERSION, CONFIRM];
@@ -396,6 +417,7 @@ impl SshHandshake {
                     &nonce_responder,
                     &peer.blob,
                     identity.wire_key(),
+                    &config.binding,
                 );
                 self.verify(&peer, &signed, signature, &mut outside)?;
                 let material = self.admit(&peer, config.initiators.as_ref(), true)?;

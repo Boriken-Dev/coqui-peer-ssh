@@ -43,9 +43,16 @@ pub(crate) fn transcript(
     nonce_responder: &[u8; NONCE_LEN],
     key_initiator: &[u8],
     key_responder: &[u8],
+    binding: &[u8],
 ) -> Vec<u8> {
     let mut out = Vec::with_capacity(
-        TRANSCRIPT_LABEL.len() + 1 + 2 * NONCE_LEN + 8 + key_initiator.len() + key_responder.len(),
+        TRANSCRIPT_LABEL.len()
+            + 1
+            + 2 * NONCE_LEN
+            + 12
+            + key_initiator.len()
+            + key_responder.len()
+            + binding.len(),
     );
     out.extend_from_slice(TRANSCRIPT_LABEL);
     out.push(role);
@@ -53,6 +60,7 @@ pub(crate) fn transcript(
     out.extend_from_slice(nonce_responder);
     field(&mut out, key_initiator);
     field(&mut out, key_responder);
+    field(&mut out, binding);
     out
 }
 

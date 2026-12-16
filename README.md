@@ -10,14 +10,17 @@ machine) pairs and is trusted by the id `ssh-keygen -lf` already prints. See the
 [documentation](https://boriken-dev.github.io/coqui-peer-ssh/) and the
 [wire protocol](https://github.com/Boriken-Dev/coqui-peer-ssh/blob/main/PROTOCOL.md).
 
-> **Status: unreleased.** The wire and the API may change at any commit. This method encrypts nothing: its
-> output is [`Plaintext`], and what follows the handshake travels as the caller sends it.
+> **Status: unreleased.** The wire and the API may change at any commit. **This method authenticates keys and does not
+> protect the channel.** It encrypts nothing: its output is [`Plaintext`], and what follows the handshake travels as the
+> caller sends it. Without a channel binding a relay can pass the three messages between two honest peers and own the
+> connection, so use it under an encrypted transport, bound to it with `SshBuilder::channel_binding`.
 
 ## Features
 
 - **Three messages, message-framed**: each side sends a nonce, and each signs `"coqui-peer-ssh v1"`, both nonces and both public keys.
 - **Your OpenSSH keys**: `ssh-ed25519` (the default), `ecdsa-sha2-nistp256` and RSA with `rsa-sha2-256`, read from an unencrypted OpenSSH private key file, or held elsewhere behind a signing callback (an SSH agent). Nothing reads the environment.
 - **The fingerprint is the id**: the SHA-256 of the public key's wire encoding, the bytes OpenSSH fingerprints, as `sha256:{hex}`.
+- **Channel binding**: an optional value from the caller's transport (a TLS exporter, Noise's handshake hash) goes into the signed transcript, so a relay between two channels fails the proof.
 - **A profile, not a hard-coded list**: which algorithms and RSA sizes a side accepts is a named, editable [`Profile`], and a value outside it is refused or reported as data.
 - **Trust from `coqui-peer`**: fixed pins, a live `TrustStore` read at each handshake (with waiting entries for proved strangers), or a host's own decision.
 - **Sans-IO**: the caller owns the transport, over a stream or messages.

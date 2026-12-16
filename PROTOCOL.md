@@ -31,12 +31,26 @@ transcript(role) = "coqui-peer-ssh v1"          17 bytes, no length
                  || role                        1 byte: 01 initiator, 02 responder
                  || nonce_i || nonce_r          32 bytes each
                  || string key_i || string key_r
+                 || string binding            empty when no channel binding is given
 ```
 
 `signature_r` is the responder's signature over `transcript(02)`, and `signature_i` is the initiator's over
 `transcript(01)`. Each side signs with the algorithm of its key: `ssh-ed25519`, `ecdsa-sha2-nistp256`, or, for an RSA
 key, `rsa-sha2-256`. The two signatures cover the same nonces and keys and differ by the role byte, so neither can stand
 in for the other.
+
+## Channel binding
+
+A side may be given a **binding**: bytes both ends can read from the transport they run on, such as a TLS exporter
+value or Noise's handshake hash. It is signed as the last `string` of the transcript and is never sent. The empty string
+means none, and because it is a length-prefixed `string` a present binding of any bytes, including four zero bytes,
+differs from none. Both ends must use the same bytes; a mismatch makes the first signature checked fail. A relay
+joining two channels, each end reading its own channel's value, therefore cannot pass the three messages along: the
+values differ, and no message it can build verifies.
+
+A binding binds the proof to a channel, not the channel to anyone: it only helps when each end reads the value from the
+channel it terminates itself. A binding that names a channel which is not itself encrypted adds nothing against whoever
+carries that channel.
 
 ## Order of checks
 
@@ -64,10 +78,10 @@ is the one its key signs with.
 
 ## What this does not do
 
-- **No encryption, no session key.** Whoever carries the three messages can forward them unchanged, then send or read
-  anything on the connection as either side: the proof binds to nothing but the two keys and the two nonces. Use the
-  handshake inside a channel that is already protected, or for its answer to who was there and nothing more.
-- **No channel binding.** The transcript holds no value of the connection it ran on.
+- **Authenticates keys; does not protect the channel.** The method has no encryption and no session key. Without a
+  channel binding, whoever carries the three messages can forward them unchanged between two honest peers and then send
+  or read anything on the connection as either side. With a binding the relay is refused, but everything after the
+  handshake is still plaintext and unauthenticated: this method belongs under an encrypted transport and bound to it.
 - **No downgrade negotiation and no forward secrecy**: there is no key exchange.
 - **A responder signs for any key that sends it message 1**, before it knows whether it trusts the sender. An RSA
   responder spends one private-key operation per message 1; bound connections and time in the host.

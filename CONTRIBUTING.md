@@ -30,5 +30,5 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 All checks must pass. [`AGENTS.md`](AGENTS.md) is the crate's API header and ships in the package; keep it
 current with the API in the same commit. A change to the wire changes [`PROTOCOL.md`](PROTOCOL.md) and
-`tests/vectors/exchange.json` together (`cargo test --test vectors -- --ignored regenerate`). Files are LF, on
+`tests/vectors/*.json` together (`cargo test --test vectors -- --ignored regenerate`). Files are LF, on
 every platform. The Rust version is 1.89, checked in CI beside stable.

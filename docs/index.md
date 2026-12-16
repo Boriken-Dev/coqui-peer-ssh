@@ -17,9 +17,11 @@ cargo add --git https://github.com/Boriken-Dev/coqui-peer-ssh --rev <commit> coq
 Each side sends a nonce and its public key, and signs `"coqui-peer-ssh v1"`, both nonces and both public keys with its
 private key. A signature made for one run verifies in no other, and a key that did not sign is never asked about.
 
-The method adds no encryption and no session key. Anything carrying the connection can forward the three messages
-unchanged and then speak for either side, so run the handshake inside a channel you already trust, or use it to learn who
-answered and nothing more. The output type, `Plaintext`, says so.
+The method authenticates keys and does not protect the channel. It adds no encryption and no session key. Without a
+channel binding, anything carrying the connection can forward the three messages between two honest peers and then own
+it. Give both ends a binding from their transport (`SshBuilder::channel_binding`, such as a TLS exporter value) and a
+relay between two channels fails the proof, but nothing after the handshake is protected either way: use the method under an
+encrypted transport, bound to it. The output type, `Plaintext`, says so.
 
 ## How a key becomes an id
 

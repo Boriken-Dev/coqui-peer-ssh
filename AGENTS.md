@@ -31,6 +31,7 @@ impl SshBuilder {
     pub fn initiators(self, Trust) -> Self;      // whom respond() admits as the initiator
     pub fn profile(self, Profile) -> Self;       // default: Profile::default()
     pub fn random(self, Random) -> Self;         // default: random(), the operating system's
+    pub fn channel_binding(self, impl Into<Vec<u8>>) -> Self;   // default: none (empty)
     pub fn build(self) -> Ssh;
 }
 impl Method for Ssh {                            // name() == "ssh"
@@ -85,6 +86,16 @@ drives it, with the transcript and the algorithm to sign in (`rsa-sha2-256` for 
 signature of another algorithm or that does not verify under `public` (`Error::Signer`), so a callback that signs
 with the wrong key never sends anything. A private key is never read from the environment.
 
+## Channel binding
+
+`SshBuilder::channel_binding(bytes)` takes a value both ends read from the transport they run on (a TLS exporter value,
+Noise's handshake hash). It is signed in the transcript, as a last length-prefixed `string`, and never sent: both ends
+must give the same bytes, and two ends on different channels (a relay between them) fail with `Error::BadProof`. An empty
+value is the same as none, and a present value is never confused with none. A method is built for one channel; build another
+for the next connection. **Without a binding the method authenticates keys and does not protect the channel**: a relay
+can pass the three messages between two honest peers and then own the connection. With one, the relay is refused, but
+nothing after the handshake is encrypted or authenticated, so use the method under an encrypted transport and bound to it.
+
 ## Trust (`coqui_peer_ssh::{Trust, Admit}`)
 
 ```rust
@@ -130,8 +141,9 @@ after an error: nothing queued leaves, and `transmit` is `State`.
 
 ## Gotchas
 
-- The handshake authenticates and nothing else: no encryption, no session key, no channel binding. A party carrying the
-  connection can forward it and then speak for either side. Run it inside a protected channel, or use only its answer.
+- The handshake authenticates keys and does not protect the channel: no encryption, no session key. Without a channel
+  binding a relay can forward it between two honest peers and own the connection; with one it is refused, but later
+  messages are still plaintext. Run it under an encrypted transport, bound to it.
 - A responder signs for any key that sends it message 1; an RSA responder pays a private-key operation for each. Bound
   connections and time in the host.
 - Key types: `ssh-ed25519`, `ecdsa-sha2-nistp256` and RSA only; others (P-384, P-521, DSA, FIDO, certificates) are
