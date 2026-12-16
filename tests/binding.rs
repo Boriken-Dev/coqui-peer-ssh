@@ -151,3 +151,26 @@ fn a_binding_is_refused_once_a_run_is_under_way() {
     initiator.receive(&answer).unwrap();
     assert!(matches!(initiator.bind(b"late"), Err(Error::State)));
 }
+
+#[test]
+fn nothing_printed_shows_a_binding() {
+    let client = identity(Kind::Ed25519);
+    let other = identity(Kind::Ed25519);
+    let builder = Ssh::builder(client.clone()).responders(Trust::pinned([other.peer_id()]));
+    let method = Ssh::builder(client)
+        .responders(Trust::pinned([other.peer_id()]))
+        .build();
+    let handshake = method
+        .initiate()
+        .unwrap()
+        .bind(b"secret exporter value")
+        .unwrap();
+    for shown in [
+        format!("{builder:?}"),
+        format!("{method:?}"),
+        format!("{handshake:?}"),
+    ] {
+        assert!(!shown.contains("secret"), "{shown}");
+        assert!(!shown.contains("115, 101"), "{shown}");
+    }
+}
