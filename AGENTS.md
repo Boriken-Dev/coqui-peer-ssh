@@ -125,7 +125,8 @@ impl Profile { pub fn named(impl Into<String>) -> Profile; }      // the default
 #[non_exhaustive] pub struct Outside { pub profile: String, pub setting: &'static str, pub value: String, pub accepts: String }
 ```
 
-A profile is compared with the peer's signature algorithm and, for an RSA key, its size. A value outside it is
+A profile is compared with the peer's signature algorithm and, for an RSA key, its size. The size is the true bit length of the
+modulus, and the `rsa` crate refuses keys over 8192 bits whatever `max_rsa_bits` says. A value outside it is
 `Error::OutsideProfile(Outside)` under `Refuse`, or listed in `Plaintext::outside` under `Report`. `setting` is
 `algorithms` or `rsa_bits`; `Outside`'s `Display` reads `outside profile P: S is V; P accepts R`. Change a profile by
 mutating the value (`profile.algorithms.push(Algorithm::RsaSha512)`). A profile applies to what this side verifies; it does

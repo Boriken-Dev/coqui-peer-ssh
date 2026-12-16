@@ -165,7 +165,8 @@ pub struct Profile {
     pub algorithms: Vec<Algorithm>,
     /// The fewest bits of an RSA key accepted.
     pub min_rsa_bits: u32,
-    /// The most bits of an RSA key accepted.
+    /// The most bits of an RSA key accepted. The `rsa` crate refuses keys over 8192 bits, so a larger
+    /// maximum does not admit them.
     pub max_rsa_bits: u32,
     /// What a value outside the profile does.
     pub on_outside: OnOutside,
@@ -266,7 +267,7 @@ impl Profile {
         let KeyData::Rsa(rsa) = key.key_data() else {
             return Ok(());
         };
-        let bits = rsa.key_size();
+        let bits = modulus_bits(rsa.n().as_bytes());
         if (self.min_rsa_bits..=self.max_rsa_bits).contains(&bits) {
             return Ok(());
         }
@@ -295,6 +296,17 @@ pub(crate) fn key_is_sound(key: &PublicKey) -> bool {
         KeyData::Ecdsa(key) => key.as_sec1_bytes().first() == Some(&0x04),
         _ => true,
     }
+}
+
+/// The length in bits of a modulus: ssh-key rounds it up to whole bytes.
+fn modulus_bits(modulus: &[u8]) -> u32 {
+    let digits = modulus.iter().skip_while(|byte| **byte == 0);
+    let bytes = digits.clone().count();
+    let Some(lead) = digits.copied().next() else {
+        return 0;
+    };
+    let bits = bytes * 8 - lead.leading_zeros() as usize;
+    u32::try_from(bits).unwrap_or(u32::MAX)
 }
 
 /// An encoding whose y coordinate is not below 2^255 - 19, which a decompressor reads as y - p.
@@ -348,4 +360,43 @@ pub(crate) fn signature_is_canonical(signature: &Signature, received: &[u8]) -> 
         rest = tail;
     }
     rest.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use ssh_key::Mpint;
+    use ssh_key::public::{KeyData, RsaPublicKey};
+
+    use super::*;
+
+    /// An RSA key whose modulus is `bits` long, with a top bit set where it must be.
+    fn rsa_of_bits(bits: usize) -> PublicKey {
+        let mut modulus = alloc::vec![0xffu8; bits.div_ceil(8)];
+        modulus[0] = 0xffu8 >> (modulus.len() * 8 - bits);
+        if modulus[0] >= 0x80 {
+            modulus.insert(0, 0);
+        }
+        let public = RsaPublicKey::new(
+            Mpint::from_bytes(&[1, 0, 1]).unwrap(),
+            Mpint::from_bytes(&modulus).unwrap(),
+        )
+        .unwrap();
+        PublicKey::from(KeyData::Rsa(public))
+    }
+
+    #[test]
+    fn rsa_bits_are_the_true_length_of_the_modulus() {
+        let profile = Profile::default();
+        for (bits, accepted) in [
+            (2048, true),
+            (2047, false),
+            (2041, false),
+            (8192, true),
+            (8193, false),
+        ] {
+            let mut found = Vec::new();
+            let result = profile.check_key(&rsa_of_bits(bits), &mut found);
+            assert_eq!(result.is_ok(), accepted, "{bits} bits");
+        }
+    }
 }
