@@ -91,7 +91,16 @@ is the one its key signs with.
   or read anything on the connection as either side. With a binding the relay is refused, but everything after the
   handshake is still plaintext and unauthenticated: this method belongs under an encrypted transport and bound to it.
 - **No downgrade negotiation and no forward secrecy**: there is no key exchange.
-- **A responder signs for any key that sends it message 1**, before it knows whether it trusts the sender. An RSA
-  responder spends one private-key operation per message 1; bound connections and time in the host.
+- **A responder signs for any key of a type its profile accepts that sends it message 1**, before it knows whether it
+  trusts the sender. An RSA responder spends one private-key operation per message 1; bound connections and time in the
+  host.
+- **The wire shows both keys.** Nothing is encrypted, so an observer learns both public keys, and the initiator sends its
+  key before the responder has proved anything: a stranger that answers learns who dialled.
+- **The initiator finishes first.** It completes when it has sent message 3 and does not learn whether the responder
+  accepted it; a responder that refuses it is seen as a closed connection.
+- **One spelling per key and signature.** A key must re-encode to the bytes received, an Ed25519 key must not be of small
+  order or a non-canonical encoding, an ECDSA point must be uncompressed, and a signature must re-encode to the bytes
+  received (an ECDSA integer with a redundant leading zero is refused). ECDSA signatures remain malleable in the way ECDSA
+  always is: `(r, n - s)` verifies when `(r, s)` does, so a signature is not a unique name for a run.
 - **Ed25519 and ECDSA verification are the underlying crates', RSA is PKCS#1 v1.5**; this protocol has had no outside
   review and no formal model.

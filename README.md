@@ -5,7 +5,7 @@
 
 **Two peers prove the OpenSSH keys they already have to each other by signing a transcript of the run, with no new
 identity and no encryption.** This is a method of [`coqui-peer`](https://github.com/Boriken-Dev/coqui-peer), which holds the peer
-id, the trust store and the sans-IO handshake trait. A host that has an SSH key (a Theater, a server, a developer's
+id, the trust store and the sans-IO handshake trait. A host that has an SSH key (a server, a build host, a developer's
 machine) pairs and is trusted by the id `ssh-keygen -lf` already prints. See the
 [documentation](https://boriken-dev.github.io/coqui-peer-ssh/) and the
 [wire protocol](https://github.com/Boriken-Dev/coqui-peer-ssh/blob/main/PROTOCOL.md).

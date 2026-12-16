@@ -17,11 +17,19 @@ cargo add --git https://github.com/Boriken-Dev/coqui-peer-ssh --rev <commit> coq
 Each side sends a nonce and its public key, and signs `"coqui-peer-ssh v1"`, both nonces and both public keys with its
 private key. A signature made for one run verifies in no other, and a key that did not sign is never asked about.
 
-The method authenticates keys and does not protect the channel. It adds no encryption and no session key. Without a
-channel binding, anything carrying the connection can forward the three messages between two honest peers and then own
-it. Give both ends a binding from their transport (`SshHandshake::bind`, such as a TLS exporter value) and a
-relay between two channels fails the proof, but nothing after the handshake is protected either way: use the method under an
-encrypted transport, bound to it. The output type, `Plaintext`, says so.
+!!! danger "Authenticates keys; does not protect the channel"
+    The method adds no encryption and no session key. Without a channel binding, anything carrying the connection can
+    forward the three messages between two honest peers and then own it. Give both ends a binding from their transport
+    (`SshHandshake::bind`, such as a TLS exporter value) and a relay between two channels fails the proof, but nothing
+    after the handshake is protected either way: use the method under an encrypted transport, bound to it. The output
+    type, `Plaintext`, says so.
+
+## What the wire shows
+
+The three messages travel in the clear, so anyone who watches the connection learns both public keys, and the initiator
+sends its key before it knows the responder: a stranger that answers learns who dialled. An initiator also finishes
+before it knows its confirmation was accepted, so a responder that then refuses the initiator is seen as a closed connection.
+Run the handshake under an encrypted transport if either matters.
 
 ## How a key becomes an id
 
