@@ -58,6 +58,9 @@ pub(crate) fn key_material(blob: &[u8]) -> KeyMaterial {
 
 impl Identity {
     fn new(public: PublicKey, signing: Signing) -> Result<Self, Error> {
+        if !crate::algorithm::key_is_sound(&public) {
+            return Err(Error::Key);
+        }
         let algorithm = Algorithm::of_key(&public).ok_or(Error::Key)?;
         let blob = blob_of(&public)?;
         Ok(Self(Arc::new(Inner {
@@ -244,8 +247,7 @@ impl Identity {
         if Algorithm::of_signature(&signature) != Some(self.0.algorithm) {
             return Err(Error::Signer);
         }
-        signature::Verifier::verify(&self.0.public, message, &signature)
-            .map_err(|_| Error::Signer)?;
+        crate::algorithm::verify(&self.0.public, message, &signature).map_err(|_| Error::Signer)?;
         Vec::<u8>::try_from(signature).map_err(|_| Error::Signer)
     }
 }

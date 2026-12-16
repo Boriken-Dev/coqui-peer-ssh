@@ -240,3 +240,38 @@ impl Profile {
         )
     }
 }
+
+/// Whether a public key is one a proof can mean something under: an Ed25519 key that is neither
+/// of small order nor a non-canonical encoding.
+pub(crate) fn key_is_sound(key: &PublicKey) -> bool {
+    match key.key_data() {
+        KeyData::Ed25519(key) => {
+            let bytes: &[u8; 32] = &key.0;
+            !is_non_canonical(bytes)
+                && ed25519_dalek::VerifyingKey::from_bytes(bytes).is_ok_and(|key| !key.is_weak())
+        }
+        _ => true,
+    }
+}
+
+/// An encoding whose y coordinate is not below 2^255 - 19, which a decompressor reads as y - p.
+fn is_non_canonical(bytes: &[u8; 32]) -> bool {
+    bytes[31] & 0x7f == 0x7f && bytes[1..31].iter().all(|byte| *byte == 0xff) && bytes[0] >= 0xed
+}
+
+/// Verifies `signature` over `message` under `key`. Ed25519 is checked strictly: a signature
+/// whose `R` is of small order, or whose `S` is not reduced, is refused.
+pub(crate) fn verify(key: &PublicKey, message: &[u8], signature: &Signature) -> Result<(), Error> {
+    if let KeyData::Ed25519(key) = key.key_data() {
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&key.0).map_err(|_| Error::BadProof)?;
+        let bytes: &[u8; 64] = signature
+            .as_bytes()
+            .try_into()
+            .map_err(|_| Error::BadProof)?;
+        let signature = ed25519_dalek::Signature::from_bytes(bytes);
+        return key
+            .verify_strict(message, &signature)
+            .map_err(|_| Error::BadProof);
+    }
+    signature::Verifier::verify(key, message, signature).map_err(|_| Error::BadProof)
+}

@@ -251,6 +251,9 @@ impl Peer {
         if blob_of(&key)? != blob {
             return Err(Error::Malformed);
         }
+        if !crate::algorithm::key_is_sound(&key) {
+            return Err(Error::Malformed);
+        }
         // A peer presenting this side's own key is a reflection, or this side dialling itself.
         if blob == own.wire_key() {
             return Err(Error::Malformed);
@@ -309,7 +312,7 @@ impl SshHandshake {
         let algorithm = Algorithm::of_signature(&signature).ok_or(Error::UnknownAlgorithm)?;
         let profile = &self.config.profile;
         profile.check_algorithm(algorithm, outside)?;
-        signature::Verifier::verify(&peer.key, message, &signature).map_err(|_| Error::BadProof)
+        crate::algorithm::verify(&peer.key, message, &signature)
     }
 
     /// Whether the peer is admitted, asked only once its proof verified.

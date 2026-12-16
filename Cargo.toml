@@ -24,9 +24,11 @@ default = []
 # now: its crates depend on each other by git revision.
 coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "b3129d7491a8d041f7e03b483f0bdf5b48abe6fb" }
 # OpenSSH keys and signatures: RustCrypto's. Pre-1.0.
-ssh-key = { version = "0.7", default-features = false, features = ["alloc", "ed25519", "p256", "rsa"] }
+ssh-key = { version = "=0.7.0", default-features = false, features = ["alloc", "ed25519", "p256", "rsa"] }
 # OpenSSH keys' signing and verifying traits. The line `ssh-key` builds on.
 signature = { version = "3", default-features = false }
+# Ed25519 verification with the checks a plain verify leaves out (`verify_strict`, `is_weak`). The line `ssh-key` builds on.
+ed25519-dalek = { version = "3", default-features = false }
 # The nonces and a generated key's seed.
 getrandom = { version = "0.4", default-features = false }
 # Zeroes a key's seed when it is dropped.
@@ -39,6 +41,8 @@ tempfile = "3"
 serde_json = "1"
 # A generator that `ssh-key` accepts, for the ECDSA and RSA keys the tests make. The line `ssh-key` builds on.
 rand_core = { version = "0.10", default-features = false }
+# The hash of Ed25519, for the test that finds a nonce a small-order key accepts. The line `ssh-key` builds on.
+sha2 = { version = "0.11", default-features = false }
 
 # The RSA and curve arithmetic of the tests' key generation is slow unoptimised.
 [profile.dev.package."*"]
