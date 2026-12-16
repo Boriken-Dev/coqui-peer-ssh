@@ -285,3 +285,38 @@ fn a_signature_written_another_way_is_refused() {
         "{outcome:?}"
     );
 }
+
+/// The key of an ECDSA identity written with its point compressed: the same key, a second id.
+fn compressed(identity: &Identity) -> Vec<u8> {
+    let (algorithm, rest) = read_string(identity.wire_key());
+    let (curve, rest) = read_string(rest);
+    let (point, end) = read_string(rest);
+    assert!(end.is_empty() && point.len() == 65 && point[0] == 4);
+    let mut short = vec![2 + (point[64] & 1)];
+    short.extend_from_slice(&point[1..33]);
+    let mut blob = Vec::new();
+    string(&mut blob, algorithm);
+    string(&mut blob, curve);
+    string(&mut blob, &short);
+    blob
+}
+
+#[test]
+fn a_compressed_ecdsa_point_is_refused() {
+    let key = identity(Kind::EcdsaNistP256);
+    let blob = compressed(&key);
+    assert_ne!(blob, key.wire_key());
+    let listening = Ssh::builder(identity(Kind::Ed25519))
+        .initiators(Trust::asked(|_, _, _| true))
+        .build();
+    let mut handshake = listening.respond(None).unwrap();
+    assert!(matches!(
+        handshake.receive(&offer(&[7; 32], &blob)),
+        Err(Error::Malformed)
+    ));
+    let public = PublicKey::from_bytes(&blob).unwrap();
+    assert!(matches!(
+        Identity::with_signer(public, |_, _| Err(Error::Signer)),
+        Err(Error::Key)
+    ));
+}

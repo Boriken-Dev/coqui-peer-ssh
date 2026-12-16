@@ -283,7 +283,8 @@ impl Profile {
 }
 
 /// Whether a public key is one a proof can mean something under: an Ed25519 key that is neither
-/// of small order nor a non-canonical encoding.
+/// of small order nor a non-canonical encoding, and an ECDSA key as an uncompressed point (a
+/// compressed one is a second encoding, and so a second id, of the same key).
 pub(crate) fn key_is_sound(key: &PublicKey) -> bool {
     match key.key_data() {
         KeyData::Ed25519(key) => {
@@ -291,6 +292,7 @@ pub(crate) fn key_is_sound(key: &PublicKey) -> bool {
             !is_non_canonical(bytes)
                 && ed25519_dalek::VerifyingKey::from_bytes(bytes).is_ok_and(|key| !key.is_weak())
         }
+        KeyData::Ecdsa(key) => key.as_sec1_bytes().first() == Some(&0x04),
         _ => true,
     }
 }
