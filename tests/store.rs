@@ -4,6 +4,7 @@ mod common;
 
 use std::sync::{Arc, Mutex};
 
+use coqui_peer::storage::Memory;
 use coqui_peer::{Method, TrustStore};
 use coqui_peer_ssh::{Error, Identity, Ssh, Trust};
 
@@ -17,8 +18,7 @@ fn dialing(client: &Identity, server: &Identity) -> Ssh {
 
 #[test]
 fn a_stranger_waits_until_an_operator_accepts_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = TrustStore::open(dir.path()).unwrap();
+    let store = TrustStore::open(Memory::default());
     let (client, server) = (identity(Kind::Ed25519), identity(Kind::EcdsaNistP256));
     let listening = Ssh::builder(server.clone())
         .initiators(Trust::Store(store.clone()))
@@ -55,8 +55,7 @@ fn a_stranger_waits_until_an_operator_accepts_it() {
 
 #[test]
 fn a_removed_peer_is_refused_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = TrustStore::open(dir.path()).unwrap();
+    let store = TrustStore::open(Memory::default());
     let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
     store.accept_key(&client.key_material()).unwrap();
     let listening = Ssh::builder(server.clone())
@@ -64,7 +63,7 @@ fn a_removed_peer_is_refused_again() {
         .build();
     let dialing = dialing(&client, &server);
     assert!(run(&dialing, &listening).listener.is_ok());
-    assert!(store.remove(&client.peer_id()).unwrap());
+    assert_eq!(store.remove(&client.peer_id()).unwrap(), [client.peer_id()]);
     assert!(matches!(
         run(&dialing, &listening).listener,
         Err(Error::Untrusted)
@@ -75,8 +74,7 @@ fn a_removed_peer_is_refused_again() {
 /// recorded as waiting.
 #[test]
 fn a_key_that_fails_its_proof_is_not_recorded() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = TrustStore::open(dir.path()).unwrap();
+    let store = TrustStore::open(Memory::default());
     let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
     let listening = Ssh::builder(server.clone())
         .initiators(Trust::Store(store.clone()))
@@ -103,8 +101,7 @@ fn a_key_that_fails_its_proof_is_not_recorded() {
 
 #[test]
 fn the_dialer_records_nobody_when_it_refuses_a_server() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = TrustStore::open(dir.path()).unwrap();
+    let store = TrustStore::open(Memory::default());
     let (client, server) = (identity(Kind::Ed25519), identity(Kind::Ed25519));
     let dialing = Ssh::builder(client.clone())
         .responders(Trust::Store(store.clone()))
@@ -149,8 +146,7 @@ fn the_host_decides_with_the_proven_key_and_the_source() {
 
 #[test]
 fn a_proven_successor_of_an_accepted_key_is_promoted() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = TrustStore::open(dir.path()).unwrap();
+    let store = TrustStore::open(Memory::default());
     let (old, new, server) = (
         identity(Kind::Ed25519),
         identity(Kind::EcdsaNistP256),
@@ -180,11 +176,10 @@ fn a_proven_successor_of_an_accepted_key_is_promoted() {
 fn a_successor_that_needs_approval_is_proven_and_not_promoted() {
     use coqui_peer::RotationOptions;
 
-    let dir = tempfile::tempdir().unwrap();
     let mut rotation = RotationOptions::default();
     rotation.require_approval = true;
     let store = TrustStore::builder()
-        .state_dir(dir.path())
+        .storage(Memory::default())
         .rotation(rotation)
         .build()
         .unwrap();

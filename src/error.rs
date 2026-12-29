@@ -3,7 +3,7 @@ use std::io;
 
 use crate::algorithm::Outside;
 
-/// Why a handshake, a key or an identity file failed.
+/// Why a handshake, a key or an identity's storage failed.
 ///
 /// `Display` is one lowercase clause and never quotes a key, a signature or a path.
 #[derive(Debug)]
@@ -36,7 +36,7 @@ pub enum Error {
     UnknownAlgorithm,
     /// The peer's key or signature is outside the [`Profile`](crate::Profile), which refuses it.
     OutsideProfile(Outside),
-    /// Reading or writing an identity file failed.
+    /// The storage an identity is kept in failed: its own error, unchanged.
     Io(io::Error),
 }
 
@@ -54,7 +54,7 @@ impl fmt::Display for Error {
             Self::Signer => "the signer did not give a valid signature",
             Self::UnknownAlgorithm => "the key or signature algorithm cannot be verified",
             Self::OutsideProfile(_) => "the peer's key or signature is outside the profile",
-            Self::Io(_) => "an identity file failed",
+            Self::Io(_) => "an identity's storage failed",
         })
     }
 }

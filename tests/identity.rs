@@ -1,35 +1,33 @@
-//! Keys: files, generation, the signing callback and what an id is.
+//! Keys: their text, generation, the signing callback and what an id is.
 
 mod common;
 
 use std::sync::{Arc, Mutex};
 
 use coqui_peer::Random;
+#[cfg(unix)]
+use coqui_peer::storage::Folder;
+use coqui_peer::storage::{Access, Memory, Storage as _};
 use coqui_peer_ssh::ssh_key::private::KeypairData;
 use coqui_peer_ssh::ssh_key::{HashAlg, LineEnding, PrivateKey, Signature};
-use coqui_peer_ssh::{Algorithm, Error, Identity, Ssh, Trust};
+use coqui_peer_ssh::{Algorithm, Error, Identity, MAX_KEY_FILE, Ssh, Trust};
 use signature::Signer as _;
 
 use common::{KINDS, Kind, identity, pinned_pair, private_key, run};
 
-/// Writes a key file the way `ssh-keygen` does: for its owner alone.
-fn write_private(path: &std::path::Path, contents: &[u8]) {
-    std::fs::write(path, contents).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
-}
-
 #[test]
-fn an_openssh_key_file_is_read_back_as_the_same_identity() {
-    let dir = tempfile::tempdir().unwrap();
+fn an_openssh_key_is_read_back_as_the_same_identity() {
+    let storage = Memory::default();
     for kind in KINDS {
         let key = private_key(kind);
-        let path = dir.path().join(format!("{kind:?}"));
-        write_private(&path, key.to_openssh(LineEnding::LF).unwrap().as_bytes());
-        let read = Identity::read(&path).unwrap().expect("the file exists");
+        let name = format!("{kind:?}");
+        let text = key.to_openssh(LineEnding::LF).unwrap();
+        assert!(
+            storage
+                .create(&name, text.as_bytes(), Access::OwnerOnly)
+                .unwrap()
+        );
+        let read = Identity::read(&storage, &name).unwrap().expect("a record");
         assert_eq!(
             read.peer_id(),
             Identity::from_private_key(key).unwrap().peer_id(),
@@ -40,12 +38,7 @@ fn an_openssh_key_file_is_read_back_as_the_same_identity() {
 }
 
 #[test]
-fn a_missing_file_is_none_and_not_a_key_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(Identity::read(&dir.path().join("none")).unwrap().is_none());
-    let garbage = dir.path().join("garbage");
-    write_private(&garbage, b"not a key");
-    assert!(matches!(Identity::read(&garbage), Err(Error::Key)));
+fn what_is_not_a_private_key_is_refused() {
     assert!(matches!(Identity::from_openssh(""), Err(Error::Key)));
     // A public key line is not a private key.
     let public = private_key(Kind::Ed25519)
@@ -56,30 +49,14 @@ fn a_missing_file_is_none_and_not_a_key_is_refused() {
 }
 
 #[test]
-fn open_or_create_keeps_one_id_across_restarts_and_never_replaces_a_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("keys").join("id_ed25519");
-    let first = Identity::open_or_create(&path).unwrap();
-    let second = Identity::open_or_create(&path).unwrap();
-    assert_eq!(first.peer_id(), second.peer_id());
-    assert_eq!(first.algorithm(), Algorithm::Ed25519);
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        text.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----\n"),
-        "{text:.40}"
-    );
-    assert!(!text.contains('\r'));
-    let error = first.write_new(&path).unwrap_err();
-    assert!(
-        matches!(&error, Error::Io(io) if io.kind() == std::io::ErrorKind::AlreadyExists),
-        "{error}"
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-    }
+fn a_generated_key_is_ed25519_in_openssh_text() {
+    let storage = Memory::default();
+    let made = Identity::open_or_create(&storage, "id_ed25519").unwrap();
+    assert_eq!(made.algorithm(), Algorithm::Ed25519);
+    let record = storage.read("id_ed25519").unwrap().unwrap();
+    assert_eq!(record[..], *made.to_openssh().unwrap().as_bytes());
+    assert!(record.starts_with(b"-----BEGIN OPENSSH PRIVATE KEY-----\n"));
+    assert!(!record.contains(&b'\r'));
 }
 
 #[test]
@@ -200,44 +177,67 @@ fn identity_debug_shows_the_id_and_no_key() {
     assert!(!shown.to_lowercase().contains("private"));
 }
 
+/// A user's key file, `Folder::of_file` then `owner_only`: refused where OpenSSH refuses it.
 #[cfg(unix)]
 #[test]
-fn a_key_file_others_can_read_is_refused() {
+fn a_key_file_others_have_any_access_to_is_refused() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dir = tempfile::tempdir().unwrap();
     let key = private_key(Kind::Ed25519);
     let path = dir.path().join("id");
     std::fs::write(&path, &*key.to_openssh(LineEnding::LF).unwrap()).unwrap();
-    for (mode, readable) in [
+    let (folder, name) = Folder::of_file(&path).unwrap();
+    let folder = folder.owner_only();
+    for (mode, accepted) in [
         (0o600, true),
         (0o400, true),
         (0o640, false),
+        (0o620, false),
         (0o604, false),
         (0o644, false),
     ] {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-        let result = Identity::read(&path);
-        if readable {
-            assert!(result.unwrap().is_some(), "{mode:o}");
-        } else {
-            assert!(
-                matches!(&result, Err(Error::Io(io)) if io.kind() == std::io::ErrorKind::PermissionDenied),
-                "{mode:o}: {result:?}"
-            );
+        for result in [
+            Identity::read(&folder, &name),
+            Identity::open_or_create(&folder, &name).map(Some),
+        ] {
+            if accepted {
+                assert!(result.unwrap().is_some(), "{mode:o}");
+            } else {
+                assert!(
+                    matches!(&result, Err(Error::Io(io)) if io.kind() == std::io::ErrorKind::PermissionDenied),
+                    "{mode:o}: {result:?}"
+                );
+            }
         }
     }
 }
 
 #[test]
-fn a_key_file_larger_than_any_key_is_refused_unread() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big");
-    std::fs::write(&path, vec![b'a'; 1 << 20]).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-    }
-    assert!(matches!(Identity::read(&path), Err(Error::TooLong)));
+fn a_record_larger_than_any_key_is_refused() {
+    let storage = Memory::default();
+    // A key followed by blank lines: a key at the limit, and too long one byte over it.
+    let mut record = Identity::generate()
+        .unwrap()
+        .to_openssh()
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+    record.resize(MAX_KEY_FILE, b'\n');
+    storage.create("at", &record, Access::OwnerOnly).unwrap();
+    record.push(b'\n');
+    storage.create("over", &record, Access::OwnerOnly).unwrap();
+    assert!(!matches!(
+        Identity::read(&storage, "at"),
+        Err(Error::TooLong)
+    ));
+    assert!(matches!(
+        Identity::read(&storage, "over"),
+        Err(Error::TooLong)
+    ));
+    assert!(matches!(
+        Identity::open_or_create(&storage, "over"),
+        Err(Error::TooLong)
+    ));
 }

@@ -4,7 +4,7 @@ Header-file-style reference for the `coqui-peer-ssh` crate: every public item wi
 gotchas, so the crate can be used without reading its source. It ships inside the package and is self-contained.
 Development documentation lives with the source at <https://github.com/Boriken-Dev/coqui-peer-ssh>.
 
-No Cargo features. MSRV Rust 1.89. A build depends on `coqui-peer` (by git revision, `5144709`), `ssh-key` (pinned to 0.7.0, with `alloc`, `ed25519`, `p256`, `rsa`), `ed25519-dalek` (strict verification), `signature`, `getrandom` and `zeroize`. This crate is unreleased and has had no
+No Cargo features. MSRV Rust 1.89. A build depends on `coqui-peer` (by git revision, `9e9f206`), `ssh-key` (pinned to 0.7.0, with `alloc`, `ed25519`, `p256`, `rsa`), `ed25519-dalek` (strict verification), `signature`, `getrandom` and `zeroize`. This crate is unreleased and has had no
 outside review: depend on a git revision, name the same `coqui-peer` revision if you use it directly, and expect the wire
 and API to change at any commit. This is the method named `ssh` of `coqui-peer` (`PeerId`, `TrustStore`, the sans-IO
 `Handshake`); its API header ships in that crate. `PROTOCOL.md` ships here and is the wire.
@@ -12,8 +12,7 @@ and API to change at any commit. This is the method named `ssh` of `coqui-peer` 
 Imports: everything is at the crate root, including re-exports of `coqui-peer`'s `Established`, `KeyMaterial`,
 `MessageTransport`, `Method`, `PeerId`, `Random`, `TrustStore` and `pair`, and of the `ssh_key` crate (so `PrivateKey`,
 `PublicKey` and `Signature` need no second dependency). No `unsafe` code (`#![forbid(unsafe_code)]`). No process-wide
-state. Nothing reads a file or an environment variable except `Identity::read`, `open_or_create` and `write_new`, on the
-path the caller gives.
+state. Nothing reads a file or an environment variable: an identity is a record of the storage the caller gives.
 
 ## The method (`coqui_peer_ssh::{Ssh, SshBuilder, SshHandshake, Plaintext}`)
 
@@ -70,15 +69,31 @@ impl Identity {
         sign: impl Fn(&[u8], Algorithm) -> Result<Signature, Error> + Send + Sync + 'static) -> Result<Identity, Error>;
     pub fn generate() -> Result<Identity, Error>;                       // ssh-ed25519, operating system's generator
     pub fn generate_with(&Random) -> Result<Identity, Error>;           // the seed is 32 bytes from `random`
-    pub fn read(path: &Path) -> Result<Option<Identity>, Error>;        // None when there is no file
-    pub fn write_new(&self, path: &Path) -> Result<(), Error>;          // 0600 on Unix, never replaces; Io(AlreadyExists)
-    pub fn open_or_create(path: &Path) -> Result<Identity, Error>;      // read, or generate and write_new
+    // S: Storage + ?Sized (coqui_peer::storage)
+    pub fn read(storage: &S, name: &str) -> Result<Option<Identity>, Error>;   // None: no record; never makes one; TooLong over MAX_KEY_FILE
+    pub fn create(&self, storage: &S, name: &str) -> Result<bool, Error>;      // Access::OwnerOnly; false, changing nothing, when a record is there
+    pub fn open_or_create(storage: &S, name: &str) -> Result<Identity, Error>; // of concurrent callers one creates it, all get it
     pub fn to_openssh(&self) -> Result<Zeroizing<String>, Error>;       // Key without a private key
     pub fn peer_id(&self) -> PeerId;  pub fn key_material(&self) -> KeyMaterial;
     pub fn public_key(&self) -> &PublicKey;  pub fn wire_key(&self) -> &[u8];
     pub fn algorithm(&self) -> Algorithm;  pub fn holds_private_key(&self) -> bool;
 }
+pub const MAX_KEY_FILE: usize = 64 * 1024;
 ```
+
+**Where it is kept is the application's choice**: a record of its `coqui_peer::storage::Storage` (a table, a key store),
+of `Memory`, or a file with `Folder`, from coqui-peer's feature `folder`, which this crate does not turn on. The record is
+the OpenSSH text, byte for byte. A storage's own error arrives unchanged, kind and text, in `Error::Io`.
+
+```rust
+let identity = Identity::open_or_create(&storage, "id_ed25519")?;        // the application's Storage
+let identity = Identity::open_or_create(&Folder::at(state_dir), "id_ed25519")?;
+let (folder, name) = Folder::of_file(path)?;                             // a key file a user names
+let identity = Identity::read(&folder.owner_only(), &name)?;
+```
+
+**Give a user's key file through `owner_only()`**: on Unix it refuses a file that group or others have any access to
+(`Error::Io`, of kind `PermissionDenied`), as OpenSSH does. This crate makes no such check itself.
 
 `peer_id` is the SHA-256 of `wire_key`, the bytes OpenSSH fingerprints. `key_material` is method `ssh`, label
 `SSH PUBLIC KEY`, bytes `wire_key`. A key of the wrong type, or encrypted, is `Error::Key`; give an encrypted key's

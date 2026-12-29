@@ -2,6 +2,7 @@
 
 mod common;
 
+use coqui_peer::storage::Memory;
 use coqui_peer::{Handshake, Method, PeerId, TrustStore};
 use coqui_peer_ssh::ssh_key::PublicKey;
 use coqui_peer_ssh::{Error, Identity, Ssh, Trust};
@@ -160,8 +161,7 @@ fn a_small_order_key_that_verifies_is_not_a_proof() {
 
 #[test]
 fn a_small_order_key_is_never_recorded_as_waiting() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = TrustStore::open(dir.path()).unwrap();
+    let store = TrustStore::open(Memory::default());
     let listening = Ssh::builder(identity(Kind::Ed25519))
         .initiators(Trust::Store(store.clone()))
         .build();

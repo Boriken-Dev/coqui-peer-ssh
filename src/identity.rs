@@ -1,10 +1,8 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
-use std::io::{self, Read as _};
-use std::path::Path;
 
-use coqui_peer::file::{self, Access};
+use coqui_peer::storage::{Access, Storage, read_or_create};
 use coqui_peer::{KeyMaterial, PeerId, Random};
 use signature::Signer as _;
 use ssh_key::private::{Ed25519Keypair, KeypairData};
@@ -18,7 +16,7 @@ use crate::handshake::METHOD;
 /// The label a [`KeyMaterial`] of this method carries: the key as OpenSSH's wire format holds it.
 const KEY_LABEL: &str = "SSH PUBLIC KEY";
 
-/// The most bytes [`Identity::read`] reads from a key file: a 16 KiB RSA key is under 14 KiB.
+/// The most bytes [`Identity::read`] takes a key's record to be: a 16 KiB RSA key is under 14 KiB.
 pub const MAX_KEY_FILE: usize = 64 * 1024;
 
 type Callback = dyn Fn(&[u8], Algorithm) -> Result<Signature, Error> + Send + Sync;
@@ -39,7 +37,7 @@ struct Inner {
 /// A peer's OpenSSH key: the key it signs with, and the identity itself. Cloning shares it.
 ///
 /// The key is an `ssh-ed25519`, `ecdsa-sha2-nistp256` or RSA key, read from an unencrypted OpenSSH
-/// private key file, or held elsewhere (an SSH agent) behind a signing callback. Its id is the
+/// private key, or held elsewhere (an SSH agent) behind a signing callback. Its id is the
 /// SHA-256 of its public key's wire encoding, the bytes `ssh-keygen -lf` hashes, so
 /// `SHA256:<base64>` there is the same value as `sha256:<hex>` here.
 #[derive(Clone)]
@@ -137,47 +135,32 @@ impl Identity {
         Self::from_private_key(key)
     }
 
-    /// The key in the file at `path`, or `None` when there is no file.
+    /// The key a record of a storage holds.
+    fn from_record(record: &[u8]) -> Result<Self, Error> {
+        if record.len() > MAX_KEY_FILE {
+            return Err(Error::TooLong);
+        }
+        let text = core::str::from_utf8(record).map_err(|_| Error::Key)?;
+        Self::from_openssh(text)
+    }
+
+    /// The key in the record `name` of `storage`, or `None` when there is none. It never makes one.
+    ///
+    /// A user's own key file is such a record of coqui-peer's `Folder` (its feature `folder`):
+    /// `Folder::of_file(path)?` gives the folder and the name, and `owner_only()` on the folder
+    /// refuses, on Unix, a file that group or others have any access to, as OpenSSH refuses such a key.
     ///
     /// # Errors
     ///
-    /// [`Error::Io`] when it cannot be read, and of kind `PermissionDenied` on Unix when group or others can
-    /// read the file, as OpenSSH refuses such a key; [`Error::TooLong`] over [`MAX_KEY_FILE`] bytes;
-    /// [`Error::Key`] when it is not such a key. (To read a key from somewhere else, give its text to
-    /// [`from_openssh`](Identity::from_openssh).) A key of fewer than 2048 bits is outside the default
-    /// [`Profile`](crate::Profile) a peer holds, and is refused there.
-    pub fn read(path: &Path) -> Result<Option<Self>, Error> {
-        let mut file = match std::fs::File::open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let metadata = file.metadata()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            if metadata.permissions().mode() & 0o077 != 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "the key file is readable by others",
-                )
-                .into());
-            }
+    /// [`Error::Io`] with the storage's own error, unchanged; [`Error::TooLong`] over
+    /// [`MAX_KEY_FILE`] bytes; [`Error::Key`] when the record is not such a key. A key of fewer than
+    /// 2048 bits is outside the default [`Profile`](crate::Profile) a peer holds, and is refused
+    /// there.
+    pub fn read<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Option<Self>, Error> {
+        match storage.read(name)? {
+            Some(record) => Self::from_record(&record).map(Some),
+            None => Ok(None),
         }
-        if metadata.len() > MAX_KEY_FILE as u64 {
-            return Err(Error::TooLong);
-        }
-        let mut bytes = Zeroizing::new(Vec::with_capacity(
-            MAX_KEY_FILE.min(metadata.len() as usize),
-        ));
-        (&mut file)
-            .take(MAX_KEY_FILE as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() > MAX_KEY_FILE {
-            return Err(Error::TooLong);
-        }
-        let text = core::str::from_utf8(&bytes).map_err(|_| Error::Key)?;
-        Self::from_openssh(text).map(Some)
     }
 
     /// The key as OpenSSH private key text with LF line endings, zeroed when dropped.
@@ -192,38 +175,33 @@ impl Identity {
         }
     }
 
-    /// Writes the key to a new file at `path`, creating its parents. It never replaces a file.
-    /// The file is mode `0600` on Unix; on Windows it inherits its directory's ACL.
+    /// Writes the key to a new record `name` of `storage`, for its owner alone
+    /// ([`Access::OwnerOnly`]), and returns `true`. When a record is there it returns `false` and
+    /// changes nothing: it never replaces one.
     ///
     /// # Errors
     ///
-    /// [`Error::Io`], of kind `AlreadyExists` when the file exists; [`Error::Key`] as
+    /// [`Error::Io`] with the storage's own error, unchanged; [`Error::Key`] as
     /// [`to_openssh`](Identity::to_openssh).
-    pub fn write_new(&self, path: &Path) -> Result<(), Error> {
+    pub fn create<S: Storage + ?Sized>(&self, storage: &S, name: &str) -> Result<bool, Error> {
         let text = self.to_openssh()?;
-        file::write_new(path, text.as_bytes(), Access::OwnerOnly)?;
-        Ok(())
+        Ok(storage.create(name, text.as_bytes(), Access::OwnerOnly)?)
     }
 
-    /// The key in the file at `path`, generating an `ssh-ed25519` key and writing it when there is
-    /// none. Of concurrent creators one wins, and the others read its key.
+    /// The key in the record `name` of `storage`, generating an `ssh-ed25519` key and writing it when
+    /// there is none. Of concurrent callers one creates the record, and all return its key.
     ///
     /// # Errors
     ///
     /// As [`read`](Identity::read), [`generate`](Identity::generate) and
-    /// [`write_new`](Identity::write_new).
-    pub fn open_or_create(path: &Path) -> Result<Self, Error> {
-        if let Some(identity) = Self::read(path)? {
-            return Ok(identity);
-        }
-        let identity = Self::generate()?;
-        match identity.write_new(path) {
-            Err(Error::Io(error)) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Self::read(path)?.ok_or(Error::Key)
-            }
-            Err(error) => Err(error),
-            Ok(()) => Ok(identity),
-        }
+    /// [`create`](Identity::create).
+    pub fn open_or_create<S: Storage + ?Sized>(storage: &S, name: &str) -> Result<Self, Error> {
+        let record = read_or_create(storage, name, Access::OwnerOnly, || {
+            let mut text = Self::generate()?.to_openssh()?;
+            // The text's own buffer, so no copy of it is left behind.
+            Ok::<_, Error>(Zeroizing::new(core::mem::take(&mut *text).into_bytes()))
+        })?;
+        Self::from_record(&record)
     }
 
     /// This peer's id: the SHA-256 of the public key's wire encoding.

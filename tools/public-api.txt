@@ -54,20 +54,20 @@ pub fn coqui_peer_ssh::Trust::fmt(&self, &mut core::fmt::Formatter<'_>) -> core:
 pub struct coqui_peer_ssh::Identity(_)
 impl coqui_peer_ssh::Identity
 pub fn coqui_peer_ssh::Identity::algorithm(&self) -> coqui_peer_ssh::Algorithm
+pub fn coqui_peer_ssh::Identity::create<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&self, &S, &str) -> core::result::Result<bool, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::from_openssh(&str) -> core::result::Result<Self, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::from_private_key(ssh_key::private::PrivateKey) -> core::result::Result<Self, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::generate() -> core::result::Result<Self, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::generate_with(&coqui_peer::random::Random) -> core::result::Result<Self, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::holds_private_key(&self) -> bool
 pub fn coqui_peer_ssh::Identity::key_material(&self) -> coqui_peer::key::KeyMaterial
-pub fn coqui_peer_ssh::Identity::open_or_create(&std::path::Path) -> core::result::Result<Self, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::open_or_create<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&S, &str) -> core::result::Result<Self, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::peer_id(&self) -> coqui_peer::id::PeerId
 pub fn coqui_peer_ssh::Identity::public_key(&self) -> &ssh_key::public::PublicKey
-pub fn coqui_peer_ssh::Identity::read(&std::path::Path) -> core::result::Result<core::option::Option<Self>, coqui_peer_ssh::Error>
+pub fn coqui_peer_ssh::Identity::read<S: coqui_peer::storage::Storage + ?core::marker::Sized>(&S, &str) -> core::result::Result<core::option::Option<Self>, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::to_openssh(&self) -> core::result::Result<zeroize::Zeroizing<alloc::string::String>, coqui_peer_ssh::Error>
 pub fn coqui_peer_ssh::Identity::wire_key(&self) -> &[u8]
 pub fn coqui_peer_ssh::Identity::with_signer(ssh_key::public::PublicKey, impl core::ops::function::Fn(&[u8], coqui_peer_ssh::Algorithm) -> core::result::Result<ssh_key::signature::Signature, coqui_peer_ssh::Error> + core::marker::Send + core::marker::Sync + 'static) -> core::result::Result<Self, coqui_peer_ssh::Error>
-pub fn coqui_peer_ssh::Identity::write_new(&self, &std::path::Path) -> core::result::Result<(), coqui_peer_ssh::Error>
 impl core::fmt::Debug for coqui_peer_ssh::Identity
 pub fn coqui_peer_ssh::Identity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub struct coqui_peer_ssh::Outside
