@@ -18,7 +18,7 @@ machine) pairs and is trusted by the id `ssh-keygen -lf` already prints. See the
 ## Features
 
 - **Three messages, message-framed**: each side sends a nonce, and each signs `"coqui-peer-ssh v1"`, both nonces and both public keys.
-- **Your OpenSSH keys**: `ssh-ed25519` (the default), `ecdsa-sha2-nistp256` and RSA with `rsa-sha2-256`, read from an unencrypted OpenSSH private key file, or held elsewhere behind a signing callback (an SSH agent). Nothing reads the environment.
+- **Your OpenSSH keys**: `ssh-ed25519` (the default), `ecdsa-sha2-nistp256` and RSA with `rsa-sha2-256`, read from an unencrypted OpenSSH private key in the application's storage, or held elsewhere behind a signing callback (an SSH agent). Nothing reads the environment.
 - **The fingerprint is the id**: the SHA-256 of the public key's wire encoding, the bytes OpenSSH fingerprints, as `sha256:{hex}`.
 - **Channel binding**: an optional value from the caller's transport (a TLS exporter, Noise's handshake hash) goes into the signed transcript, so a relay between two channels fails the proof.
 - **A profile, not a hard-coded list**: which algorithms and RSA sizes a side accepts is a named, editable [`Profile`], and a value outside it is refused or reported as data.
@@ -59,7 +59,7 @@ impl MessageTransport for Pipe {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
-// A key an SSH client already has would be `Identity::read(path)`.
+// A key an SSH client already has is read with `Identity::read`, below.
 let (client, server) = (Identity::generate()?, Identity::generate()?);
 let dialing = Ssh::builder(client.clone()).responders(Trust::pinned([server.peer_id()])).build();
 let listening = Ssh::builder(server.clone()).initiators(Trust::pinned([client.peer_id()])).build();
@@ -76,13 +76,43 @@ assert_eq!(far.peer, client.peer_id());
 # }
 ```
 
+The application says where a key is kept, by giving a `coqui_peer::storage::Storage`: its own database or key store, memory,
+or files with `Folder` (coqui-peer's feature `folder`, which this crate leaves off):
+
+```rust
+use coqui_peer::storage::Memory;
+use coqui_peer_ssh::Identity;
+
+# fn main() -> Result<(), coqui_peer_ssh::Error> {
+let storage = Memory::default(); // or `Folder::at(state_directory)`, or your own
+let identity = Identity::open_or_create(&storage, "id_ed25519")?; // made the first time
+assert!(!Identity::generate()?.create(&storage, "id_ed25519")?); // a record is never replaced
+assert_eq!(Identity::read(&storage, "id_ed25519")?.unwrap().peer_id(), identity.peer_id());
+# Ok(())
+# }
+```
+
+A key file its user names is a folder and a name. `owner_only()` refuses, on Unix, a file that group or others have any access to, as
+OpenSSH does; without it the file is read whoever else can:
+
+```rust,no_run
+use coqui_peer::storage::Folder;
+use coqui_peer_ssh::Identity;
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let (folder, name) = Folder::of_file("/home/ana/.ssh/id_ed25519")?;
+let identity = Identity::read(&folder.owner_only(), &name)?.ok_or("no such key file")?;
+# Ok(())
+# }
+```
+
 ## API overview
 
 Everything is at the crate root.
 
 | Item | Purpose |
 | --- | --- |
-| `Identity` | an OpenSSH key: read from a file, generated, or behind a signing callback |
+| `Identity` | an OpenSSH key: kept in the application's storage, generated, or behind a signing callback |
 | `Ssh`, `SshBuilder`, `SshHandshake` | the `coqui_peer::Method`, in both roles |
 | `Plaintext` | what a run yields: what was outside the profile; its type says nothing is encrypted |
 | `Trust`, `Admit` | whom a role admits: fixed pins, a `TrustStore`, or the host's decision |
