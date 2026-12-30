@@ -4,7 +4,7 @@ Header-file-style reference for the `coqui-peer-ssh` crate: every public item wi
 gotchas, so the crate can be used without reading its source. It ships inside the package and is self-contained.
 Development documentation lives with the source at <https://github.com/Boriken-Dev/coqui-peer-ssh>.
 
-No Cargo features. MSRV Rust 1.89. A build depends on `coqui-peer` (by git revision, `5df8fa7`), `ssh-key` (pinned to 0.7.0, with `alloc`, `ed25519`, `p256`, `rsa`), `ed25519-dalek` (strict verification), `signature`, `getrandom` and `zeroize`. This crate is unreleased and has had no
+No Cargo features. MSRV Rust 1.89. A build depends on `coqui-peer` (by git revision, `02f191f`), `ssh-key` (pinned to 0.7.0, with `alloc`, `ed25519`, `p256`, `rsa`), `ed25519-dalek` (strict verification), `signature`, `getrandom` and `zeroize`. This crate is unreleased and has had no
 outside review: depend on a git revision, name the same `coqui-peer` revision if you use it directly, and expect the wire
 and API to change at any commit. This is the method named `ssh` of `coqui-peer` (`PeerId`, `TrustStore`, the sans-IO
 `Handshake`); its API header ships in that crate. `PROTOCOL.md` ships here and is the wire.
