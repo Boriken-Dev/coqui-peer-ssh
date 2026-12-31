@@ -22,7 +22,7 @@ default = []
 [dependencies]
 # The peer id, trust store and handshake this crate is a method of. The family has no releases for
 # now: its crates depend on each other by git revision.
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "02f191f389a6f92e4cd000c18f2393216843b556" }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "9e3d997394df0a7c9f81a132879f5b178d973a84" }
 # OpenSSH keys and signatures: RustCrypto's. Pre-1.0.
 ssh-key = { version = "=0.7.0", default-features = false, features = ["alloc", "ed25519", "p256", "rsa"] }
 # OpenSSH keys' signing and verifying traits. The line `ssh-key` builds on.
@@ -36,7 +36,7 @@ zeroize = { version = "1", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 # Identities kept in files, in tests.
-coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "02f191f389a6f92e4cd000c18f2393216843b556", features = ["folder"] }
+coqui-peer = { git = "https://github.com/Boriken-Dev/coqui-peer", rev = "9e3d997394df0a7c9f81a132879f5b178d973a84", features = ["folder"] }
 # Temporary directories for the tests that keep records in files.
 tempfile = "3"
 # Reads the test vectors.
